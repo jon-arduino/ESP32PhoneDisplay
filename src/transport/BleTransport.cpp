@@ -16,6 +16,9 @@ struct ConnUpdateArgs {
     uint16_t      maxUnits;
 };
 
+// dropLink() test aid: restart advertising after a delay (see ServerCB::onDisconnect).
+struct AdvHoldArgs { BleTransport *owner; uint32_t ms; };
+
 void connUpdateTask(void *arg)
 {
     auto *p = static_cast<ConnUpdateArgs*>(arg);
@@ -90,7 +93,24 @@ void BleTransport::ServerCB::onDisconnect(NimBLEServer*, NimBLEConnInfo&, int re
     xSemaphoreGive(_owner->_txDone);
 
     Serial.printf("[BLE] disconnected reason=%d\n", reason);
-    _owner->startAdvertising();
+
+    // dropLink(holdOffMs) asks us to stay silent for a while (test aid).
+    uint32_t hold = _owner->_advHoldOffMs;
+    _owner->_advHoldOffMs = 0;
+    if (hold == 0) {
+        _owner->startAdvertising();
+    } else {
+        // Restart advertising later, from a short-lived task.
+        auto *a = new AdvHoldArgs{ _owner, hold };
+        xTaskCreate([](void *p) {
+                        auto *a = static_cast<AdvHoldArgs *>(p);
+                        vTaskDelay(pdMS_TO_TICKS(a->ms));
+                        a->owner->startAdvertising();
+                        delete a;
+                        vTaskDelete(nullptr);
+                    },
+                    "ble_adv_hold", 2048, a, 1, nullptr);
+    }
 }
 
 void BleTransport::ServerCB::onMTUChange(uint16_t mtu, NimBLEConnInfo&)
@@ -228,6 +248,17 @@ void BleTransport::updateConnectionInterval(uint16_t minMs, uint16_t maxMs)
         pServer->updateConnParams(_connHandle, minUnits, maxUnits, 0, 200);
         Serial.printf("[BLE] Requesting connection interval %u-%ums\n", minMs, maxMs);
     }
+}
+
+// TEST AID: terminate the current connection from the ESP side.
+// holdOffMs > 0 keeps advertising off for that long (imitates being out of range).
+void BleTransport::dropLink(uint32_t holdOffMs)
+{
+    if (!_connected || !pServer || _connHandle == BLE_HS_CONN_HANDLE_NONE) return;
+    Serial.printf("[BLE] TEST: dropping link (advertising held off %u ms)\n",
+                  (unsigned)holdOffMs);
+    _advHoldOffMs = holdOffMs;
+    pServer->disconnect(_connHandle);
 }
 
 void BleTransport::startAdvertising()

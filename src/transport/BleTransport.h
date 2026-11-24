@@ -21,6 +21,13 @@ public:
 
     void begin();
     void startAdvertising();
+
+    // TEST AID: drop the current connection from the ESP side, so the phone sees
+    // an unexpected drop and runs its auto-reconnect.
+    // holdOffMs == 0 : advertising restarts at once, the phone reconnects immediately.
+    // holdOffMs  > 0 : advertising stays off that long (phone shows "reconnecting"),
+    //                  like walking out of range and back.
+    void dropLink(uint32_t holdOffMs = 0);
     void stop();   // kills drain task — call before NimBLEDevice::deinit()
 
     // ── Connection interval ───────────────────────────────────────────────────
@@ -106,6 +113,7 @@ private:
     bool     _notifySubscribed = false;
     uint16_t _mtu              = 23;
 
+    volatile uint32_t _advHoldOffMs = 0;   // dropLink(): delay before advertising restarts
     volatile bool _cccdNotify     = false;
     volatile bool _cccdIndicate   = false;
     volatile int  _lastStatusCode = 0;
