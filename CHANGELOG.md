@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Frame size limit: `GFX_MAX_FRAME_BYTES` (4096, header included) enforced in `ESP32PhoneDisplay` for all transports;
+  `WiFiTransport::send()` refuses frames larger than its buffer instead of waiting forever; titles limited to 128 characters.
+- Docs: replaced the outdated WiFi ring-buffer / 8 KB description (transport.md, protocol.md) with the real 4 KB frame limit.
+
 All notable changes to ESP32PhoneDisplay will be documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
