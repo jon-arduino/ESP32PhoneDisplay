@@ -13,6 +13,15 @@
 
 #define GFX_PROTOCOL_VERSION 2
 
+// Largest frame the library will send, header included (magic + len + cmd + payload).
+// This is below the 16-bit length field on purpose: transports buffer whole frames
+// (WiFiTransport holds 4 KB) and a frame that can never fit would stall the link.
+// Bitmaps are cut into ~2 KB strips; ESP32PhoneDisplay drops any other command that
+// exceeds this and prints a warning.  Receivers must accept at least this much.
+#ifndef GFX_MAX_FRAME_BYTES
+#define GFX_MAX_FRAME_BYTES 4096
+#endif
+
 // ── Command opcodes ───────────────────────────────────────────────────────────
 enum GfxCommand : uint8_t
 {

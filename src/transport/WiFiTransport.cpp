@@ -130,6 +130,14 @@ void WiFiTransport::send(const uint8_t *data, uint16_t len)
 {
     if (!data || len == 0 || !canSend()) return;
 
+    // A frame bigger than the buffer could never fit: waiting for room would hang the
+    // caller forever.  ESP32PhoneDisplay never produces one; this protects direct callers.
+    if (len > TX_BUF_RESERVE) {
+        Serial.printf("[WiFi] send(): %u byte frame exceeds the %u byte buffer -- dropped\n",
+                      (unsigned)len, (unsigned)TX_BUF_RESERVE);
+        return;
+    }
+
     xSemaphoreTake(_writeMutex, portMAX_DELAY);
 
     // Block if buffer is full — wait for background task to drain it.

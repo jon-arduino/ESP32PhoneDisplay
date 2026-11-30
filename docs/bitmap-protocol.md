@@ -18,7 +18,9 @@ Display rules for 0x42-0x45: ignore the frame if `w < 1`, `h < 1`, or the payloa
 (0x40/0x41 may read missing bytes as 0 for backward compatibility). Clip to the screen like Adafruit_GFX; apply the
 current rotation. 0x42-0x45 never use the text colour.
 
-Limits: one frame holds at most 65534 payload bytes (`len` is 16 bits), so a single row must fit
-(RGB: `w <= 32762`). The library strips images so frames stay near 2 KB; define `GFX_BITMAP_STRIP_BYTES` to change it.
+Limits: a frame is at most `GFX_MAX_FRAME_BYTES` (4096) bytes including its 4-byte header, so a single row must fit:
+RGB565 `2*w + 12 <= 4096` (w <= 2042), gray `w + 12 <= 4096`, masked RGB565 `2*w + (w+7)/8 + 12 <= 4096`.
+The library strips images so frames stay near 2 KB; define `GFX_BITMAP_STRIP_BYTES` to change it (keep it well under 4096).
+Receivers should still accept any length the 16-bit field can carry.
 Compatibility: displays that do not know 0x42-0x45 (older iPhone app builds) ignore them; define `GFX_LEGACY_BITMAP`
 in the sketch to make `drawBitmap(..., color)` use 0x40 plus a `setTextColor(color)` instead.

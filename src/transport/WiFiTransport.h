@@ -167,6 +167,7 @@ private:
     // Protected by _writeMutex — send() and flush() both hold it.
     // Task holds zero-timeout take — never blocks loop().
     static constexpr size_t TX_BUF_RESERVE = 4096;
+    static_assert(TX_BUF_RESERVE >= GFX_MAX_FRAME_BYTES, "a maximum-size frame must fit the WiFi buffer");
 
     std::vector<uint8_t> _txBuf;
     uint32_t             _lastSendMs  = 0;  // last send() call time

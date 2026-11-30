@@ -11,47 +11,40 @@ You can also implement a custom transport for any channel.
 
 ### Architecture
 
-`WiFiTransport` uses an SPSC (single producer, single consumer) ring buffer
-with a dedicated FreeRTOS transport task. This gives clean separation between
-the graphics thread and the TCP socket:
+`WiFiTransport` collects whole frames in a 4 KB buffer (`_txBuf`) under a mutex and
+a background task (core 0) sends them over TCP:
 
 ```
-send()  → writes framed packet [lenLo][lenHi][data] into ring buffer
-flush() → notifies transport task to drain ring immediately
-transport task (core 0):
-    - drains ring, sending complete packets only
-    - sends ping between packets (never mid-packet)
-    - handles auto-flush if bytes idle > 100ms
+send()  → appends ONE complete frame to the buffer (waits if the frame does not fit yet)
+flush() → pushes the buffer to TCP immediately
+background task:
+    - auto-flushes bytes that have sat idle for 25 ms
+    - queues the ping between frames, never inside one
+    - drops the connection if a flush makes no progress for 5 s
 ```
 
-No mutex is needed — the transport task is the sole writer to the TCP socket.
+Every frame is handed over in a single `send()` call, so the transport can discard
+or hold data on frame boundaries and never continues a stream after a partial frame.
 
-### Payload size limit
+### Frame size limit
 
-**Maximum single `send()` payload: 8192 bytes (8KB)**
+**Largest frame: 4096 bytes including the 4-byte header** (`GFX_MAX_FRAME_BYTES`,
+equal to the WiFi buffer size).
 
-This fits a 64×64 RGB565 bitmap (8192 bytes) with the ring buffer (16KB)
-still having room for queued commands.
+`ESP32PhoneDisplay` enforces this for every transport: a larger command is dropped
+and a warning is printed.  Bitmaps are never affected because the library sends them
+as strips of about 2 KB (`GFX_BITMAP_STRIP_BYTES`).  Only a single bitmap *row* wider
+than the limit (RGB565 wider than 2042 pixels) can be refused.
 
-If a payload exceeds 8KB, `send()` logs a warning and drops it:
+A transport's `send()` called directly with a larger frame also refuses it:
 ```
-[WiFi] send() payload too large (N bytes, max 8192) — dropped
+[WiFi] send(): N byte frame exceeds the 4096 byte buffer -- dropped
 ```
+(Without this check, `send()` would wait forever for room that can never appear.)
 
-Callers with larger payloads must chunk their data. A future helper
-`drawBitmapChunked()` will handle this automatically.
-
-**Practical bitmap limits at RGB565 (2 bytes/pixel):**
-
-| Size    | Bytes  | Fits? |
-|---------|--------|-------|
-| 32×32   | 2,048  | ✓     |
-| 64×64   | 8,192  | ✓     |
-| 64×65   | 8,320  | ✗     |
-| 128×128 | 32,768 | ✗     |
-| 240×320 | 153,600| ✗     |
-
-For larger bitmaps, chunk by row or tile and call `drawBitmap()` multiple times.
+Large images need no special handling: call `drawBitmap()` / `drawRGBBitmap()` with any
+size and the library strips it.  A 240×320 RGB565 image (153,600 bytes) goes out as
+about 75 strips.
 
 ### Ping/pong heartbeat
 
@@ -263,7 +256,7 @@ class MyTransport : public GraphicsTransport {
 public:
     void send(const uint8_t *data, uint16_t len) override {
         // deliver bytes to your channel
-        // must handle up to 8KB per call
+        // must handle up to GFX_MAX_FRAME_BYTES (4096) per call; one call = one whole frame
     }
 
     bool canSend() const override {
@@ -298,8 +291,8 @@ stale commands queued before the connection dropped.
 ### Thread safety
 
 If `send()` may be called from multiple FreeRTOS tasks, protect your
-buffer with a mutex or use an SPSC ring buffer (no mutex needed for
-single producer/consumer). See `WiFiTransport` for an SPSC example.
+buffer with a mutex (see `WiFiTransport`), or use an SPSC ring buffer (no mutex
+needed for single producer/consumer).
 
 ### Wire protocol
 

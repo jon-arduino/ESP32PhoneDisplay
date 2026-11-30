@@ -217,6 +217,10 @@ the connection supervision timeout.
 - Protocol: raw TCP byte stream — frames are self-delimiting via the 3-byte header
 - Both GFX stream and back-channel share the same TCP connection
 - Nagle algorithm disabled (`TCP_NODELAY`) for low-latency command delivery
-- **Maximum single frame payload: 8192 bytes** — fits a 64×64 RGB565 bitmap.
-  Frames larger than 8KB are dropped with a Serial warning. Chunk large
-  bitmaps by row or tile and send multiple frames.
+- **Maximum frame size: 4096 bytes, header included** (`GFX_MAX_FRAME_BYTES`).
+  The 16-bit length field allows more, but transports buffer whole frames, so the
+  library never sends a larger one: `ESP32PhoneDisplay` drops an oversize command
+  and prints `[GFX] cmd 0x.. frame of N bytes exceeds the 4096 byte limit -- dropped`.
+  Bitmaps are cut into ~2 KB strips automatically (see `bitmap-protocol.md`); text is
+  sent one character per frame; titles are limited to 128 characters.
+  Receivers must accept frames up to this size.

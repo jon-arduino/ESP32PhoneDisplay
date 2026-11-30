@@ -3,6 +3,7 @@
 #include "GraphicsProtocol.h"
 #include "Protocol.h"
 #include <string.h>
+#include <Arduino.h>      // Serial (oversize-frame warning)
 
 // Wire format:
 //   [0]    0xA5 (magic)
@@ -21,8 +22,19 @@ static inline void putU16LE(uint8_t out[2], uint16_t v)
 ESP32PhoneDisplay::ESP32PhoneDisplay(GraphicsTransport &transport)
     : _transport(transport) {}
 
+// A frame must fit in GFX_MAX_FRAME_BYTES.  Anything bigger is dropped here, once, for every
+// transport, with a warning (a transport would otherwise stall or overflow on it).
+static bool frameTooBig(uint8_t cmd, uint32_t total)
+{
+    if (total <= GFX_MAX_FRAME_BYTES) return false;
+    Serial.printf("[GFX] cmd 0x%02X frame of %u bytes exceeds the %u byte limit -- dropped\n",
+                  cmd, (unsigned)total, (unsigned)GFX_MAX_FRAME_BYTES);
+    return true;
+}
+
 void ESP32PhoneDisplay::sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen)
 {
+    if (frameTooBig(cmd, 4u + payloadLen)) return;
     const uint16_t len   = static_cast<uint16_t>(1 + payloadLen);
     const uint16_t total = static_cast<uint16_t>(3 + 1 + payloadLen);
 
@@ -64,7 +76,7 @@ void ESP32PhoneDisplay::sendCommandWithTails(uint8_t cmd,
 {
     const uint32_t payloadLen = (uint32_t)fixedLen + l1 + l2;
     const uint32_t total      = 4 + payloadLen;               // magic + len(2) + cmd + payload
-    if (total > 65535) return;                                // would not fit the 16-bit length field
+    if (frameTooBig(cmd, total)) return;                      // also guarantees it fits the 16-bit length field
 
     uint8_t *buf = (uint8_t *)malloc(total);
     if (!buf) return;
@@ -78,6 +90,9 @@ void ESP32PhoneDisplay::sendCommandWithTails(uint8_t cmd,
     _transport.send(buf, static_cast<uint16_t>(o));
     free(buf);
 }
+
+// Longest title sent to the display (characters).
+#define GFX_MAX_TITLE_CHARS 128
 
 // System
 void ESP32PhoneDisplay::begin(uint16_t w, uint16_t h)
@@ -106,7 +121,9 @@ void ESP32PhoneDisplay::close()
 void ESP32PhoneDisplay::setTitle(const char *title)
 {
     if (!title) title = "";
-    uint16_t len = (uint16_t)strlen(title);
+    size_t n = strlen(title);
+    if (n > GFX_MAX_TITLE_CHARS) n = GFX_MAX_TITLE_CHARS;     // titles are one short line
+    uint16_t len = (uint16_t)n;
     sendCommand(GFX_CMD_SET_TITLE,
                 reinterpret_cast<const void*>(title), len);
 }
