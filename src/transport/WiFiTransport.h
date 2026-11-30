@@ -86,13 +86,23 @@ public:
         _ping.setTimeout(pongTimeoutMs);
     }
 
-    // WiFi power saving — enabled by default (good for battery devices).
-    // Disable for low latency interactive apps — trades power for ~5ms RTT.
-    // Can be called before or after begin(); applied on connect/reconnect.
+    // WiFi power saving. Default: modem sleep while NO phone is connected,
+    // radio fully awake while a phone IS connected (inbound packets such as
+    // pongs and touch events are otherwise delayed 100-300 ms by the AP).
+    //   setPowerSave(true)   idle = sleep, connected = awake   (default)
+    //   setPowerSave(false)  always awake
+    //   setPowerSaveWhileConnected(true)  also sleep while connected (battery,
+    //                        accepts laggy touch / late pings)
+    // Can be called before or after begin().
     void setPowerSave(bool enable)
     {
         _powerSave = enable;
-        if (isConnected()) WiFi.setSleep(enable);
+        applyPowerSave();
+    }
+    void setPowerSaveWhileConnected(bool enable)
+    {
+        _sleepWhileConnected = enable;
+        applyPowerSave();
     }
 
     // Set device name used for mDNS hostname. Default: "esp32-display".
@@ -113,6 +123,17 @@ public:
     // ── SoftAP switch ─────────────────────────────────────────────────────────
     void switchToSoftAP();
 
+    // TEST AID: drop the current connection from the ESP side, so the phone sees
+    // an unexpected drop and runs its auto-reconnect.
+    // holdOffMs == 0 : the phone reconnects at its next retry (about 2 s).
+    // holdOffMs  > 0 : for that long, every new connection is accepted and closed at
+    //                  once (the TCP server keeps listening), so the phone cannot
+    //                  stay connected -- like being out of range and back.
+    //                  (The server is NOT stopped and restarted: lwIP refuses to
+    //                  re-bind the port while the old connection lingers in
+    //                  TIME_WAIT, which would leave the ESP deaf until reboot.)
+    void dropLink(uint32_t holdOffMs = 0);
+
 private:
     // ── Credentials ───────────────────────────────────────────────────────────
     const char *_ssid;
@@ -125,9 +146,19 @@ private:
     const char *_apPassword   = nullptr;
     uint32_t    _staTimeoutMs = 15000;
     bool        _apMode       = false;
-    bool        _powerSave     = true;   // WiFi modem sleep — on by default
+    bool        _powerSave     = true;   // modem sleep while idle (no phone connected)
+    bool        _sleepWhileConnected = false; // keep modem sleep even with a phone connected
+    void applyPowerSave()
+    {
+        if (!WiFi.isConnected()) return;   // STA only; applied again on (re)connect
+        bool sleep = _powerSave && (!_client || _sleepWhileConnected);
+        WiFi.setSleep(sleep);
+    }
 
     // ── TCP ───────────────────────────────────────────────────────────────────
+    volatile bool     _holdOff        = false;   // dropLink(): refuse connections until...
+    volatile uint32_t _holdOffUntilMs = 0;       // ...this millis() deadline
+
     AsyncServer *_server = nullptr;
     AsyncClient *_client = nullptr;
 

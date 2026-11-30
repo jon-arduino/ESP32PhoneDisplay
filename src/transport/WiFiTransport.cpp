@@ -40,11 +40,14 @@
 //  4. FRAMES MUST FIT THE BUFFER.  send() waits until the whole frame fits in
 //     TX_BUF_RESERVE (4096).  A single frame larger than that would wait
 //     forever, which is why the library cuts large bitmaps into ~2 KB strips.
+//
+//  5. NEVER CONTINUE AFTER A PARTIAL FRAME.  If a flush cannot complete, the
+//     connection is dropped (see flushLocked), not patched up.
 // ─────────────────────────────────────────────────────────────────────────────
 
 static constexpr uint32_t TASK_SLEEP_MS  = 10;   // task yield interval
 static constexpr uint32_t AUTO_FLUSH_MS  = 25;   // max time bytes sit in _txBuf (~40fps)
-static constexpr uint32_t WRITE_TIMEOUT  = 2000; // max ms for a single TCP write
+static constexpr uint32_t WRITE_TIMEOUT  = 5000; // max ms with NO progress in a flush before the connection is dropped (must stay < the 9 s pong timeout)
 
 // Spare bytes above TX_BUF_RESERVE that only the ping may use.  send() stops at
 // TX_BUF_RESERVE, so there is always room for the 4-byte ping frame and it
@@ -98,7 +101,7 @@ void WiFiTransport::begin()
     Serial.printf("\n[WiFi] Connected — IP: %s\n",
                   WiFi.localIP().toString().c_str());
     _apMode = false;
-    WiFi.setSleep(_powerSave);   // apply power save setting
+    applyPowerSave();   // idle: modem sleep; connected: awake
     startMDNS();
     startTCPServer();
     spawnTask();
@@ -171,15 +174,22 @@ void WiFiTransport::reset()
 //  Why add()+send() and not write(): see rule 3.  (The previous version used
 //  write() and retried on a 0 return, which duplicated bytes mid-frame.)
 //
-//  KNOWN ISSUE (#4, not fixed): if the TCP send buffer stays full for
-//  WRITE_TIMEOUT ms we give up, print "flush timeout", and the clear() below
-//  DISCARDS the unsent bytes.  That can leave a partial frame on the wire; the
-//  phone resyncs on the next 0xA5 ("[GFXBuf] resync" in its console), but that
-//  frame is lost.  A fuller fix would keep the unsent tail for the next flush.
+//  FAILURE POLICY (issue #4): the byte stream must never continue after a
+//  partial frame.  If no byte can be queued for WRITE_TIMEOUT ms (phone out of
+//  range, app suspended, link dead) the connection is DROPPED.  The phone
+//  reconnects, resets its parser, and the sketch redraws from onConnected.
+//  Previously the unsent tail was discarded and the stream carried on, which
+//  left half a frame on the wire.
+//
+//  Both stall paths (send buffer full, or add() refusing) share the one timer.
+//  A local copy of _client is used because the onDisconnect callback nulls
+//  _client from another task before it takes the mutex; the object itself is
+//  not deleted until that callback gets the mutex, i.e. after we return.
 // ─────────────────────────────────────────────────────────────────────────────
 void WiFiTransport::flushLocked()
 {
-    if (_txBuf.empty() || !canSend()) {
+    AsyncClient *c = _client;
+    if (_txBuf.empty() || !c || !c->connected()) {
         _txBuf.clear();
         _lastSendMs = 0;
         return;
@@ -187,16 +197,24 @@ void WiFiTransport::flushLocked()
 
     size_t   total   = _txBuf.size();
     size_t   sent    = 0;
-    uint32_t start   = millis();
+    uint32_t start   = millis();      // restarts whenever bytes are queued
+    bool     failed  = false;
 
     while (sent < total) {
-        size_t space = _client->space();
+        if (!c->connected()) {                       // client went away mid-flush
+            failed = true;
+            break;
+        }
+        if (millis() - start > WRITE_TIMEOUT) {      // no progress for too long
+            Serial.printf("[WiFi] flush timeout — sent %u/%u bytes\n",
+                          (unsigned)sent, (unsigned)total);
+            dropClient("flush timeout");             // never leave a partial frame in a live stream
+            failed = true;
+            break;
+        }
+
+        size_t space = c->space();
         if (space == 0) {
-            if (millis() - start > WRITE_TIMEOUT) {
-                Serial.printf("[WiFi] flush timeout — sent %u/%u bytes\n",
-                              (unsigned)sent, (unsigned)total);
-                break;
-            }
             vTaskDelay(pdMS_TO_TICKS(1));
             continue;
         }
@@ -204,18 +222,18 @@ void WiFiTransport::flushLocked()
 
         // add() only queues the bytes; it returns 0 only if nothing was queued,
         // so retrying on 0 is safe and can never duplicate data.
-        size_t queued = _client->add(
+        size_t queued = c->add(
             reinterpret_cast<const char *>(_txBuf.data() + sent), chunk);
         if (queued == 0) {
-            vTaskDelay(pdMS_TO_TICKS(1));   // nothing was queued, safe to retry
+            vTaskDelay(pdMS_TO_TICKS(1));            // nothing was queued, safe to retry
             continue;
         }
         sent  += queued;
         start  = millis();
-        _client->send();                    // push; if it fails the data stays queued
+        c->send();                                   // push; if it fails the data stays queued
     }
 
-    _client->send();                        // final push
+    if (!failed) c->send();                          // final push
 
     _txBuf.clear();
     _lastSendMs  = 0;
@@ -373,6 +391,19 @@ void WiFiTransport::spawnTask()
 
 void WiFiTransport::onClientConnected(AsyncClient *client)
 {
+    // dropLink() test aid: during the hold-off, accept and immediately close.
+    // Same pattern as closing the previous client below: the onDisconnect handler
+    // deletes the AsyncClient.
+    if (_holdOff) {
+        if ((int32_t)(millis() - _holdOffUntilMs) < 0) {
+            Serial.println("[WiFi] TEST: hold-off active, closing new connection");
+            client->onDisconnect([](void *, AsyncClient *c) { delete c; }, nullptr);
+            client->close();
+            return;
+        }
+        _holdOff = false;      // hold-off over
+    }
+
     if (_client) {
         AsyncClient *prev = _client;
         _client = nullptr;
@@ -381,6 +412,7 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
 
     _client = client;
     _client->setNoDelay(true);
+    applyPowerSave();   // phone connected: radio awake for low latency
 
     _bc.reset();
     reset();   // clears _txBuf under mutex — safe against background task
@@ -401,6 +433,7 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
         Serial.println("[WiFi] iPhone disconnected");
         if (self->_client == c) {
             self->_client = nullptr;
+            self->applyPowerSave();   // no phone: back to modem sleep
             self->_ping.onDisconnected();
             if (self->_writeMutex) {
                 xSemaphoreTake(self->_writeMutex, portMAX_DELAY);
@@ -418,6 +451,7 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
         Serial.printf("[WiFi] Client error: %d\n", error);
         if (self->_client == c) {
             self->_client = nullptr;
+            self->applyPowerSave();   // no phone: back to modem sleep
             self->_ping.onDisconnected();
             if (self->_writeMutex) {
                 xSemaphoreTake(self->_writeMutex, portMAX_DELAY);
@@ -433,6 +467,22 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
         Serial.printf("[WiFi] TCP timeout at %u ms\n", time);
         c->close();
     }, this);
+}
+
+// TEST AID — see WiFiTransport.h.
+void WiFiTransport::dropLink(uint32_t holdOffMs)
+{
+    Serial.printf("[WiFi] TEST: dropping link (refusing connections for %u ms)\n",
+                  (unsigned)holdOffMs);
+
+    if (holdOffMs > 0) {
+        _holdOffUntilMs = millis() + holdOffMs;
+        _holdOff        = true;
+    } else {
+        _holdOff = false;
+    }
+
+    dropClient("test dropLink");
 }
 
 void WiFiTransport::dropClient(const char *reason)

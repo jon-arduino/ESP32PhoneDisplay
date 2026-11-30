@@ -86,7 +86,12 @@ void BleTransport::ServerCB::onDisconnect(NimBLEServer*, NimBLEConnInfo&, int re
         _owner->_connUpdateTaskHandle = nullptr;
     }
 
-    // Flush stream buffer so drain task doesn't send stale data on reconnect
+    // Flush stream buffer so drain task doesn't send stale data on reconnect.
+    // FreeRTOS REFUSES to reset a stream buffer while ANY task is blocked on it:
+    // the sketch blocked in send() on a full buffer, or just the drain task sitting
+    // in its 5 ms receive (the common case).  So a refusal is normal and does not
+    // by itself mean a stuck sender.  Either way the drain task empties the buffer
+    // itself while disconnected (see runDrainLoop), which also wakes a blocked sender.
     xStreamBufferReset(_owner->_txStream);
 
     // Unblock drain task if it is waiting on _txDone semaphore
@@ -356,8 +361,19 @@ void BleTransport::runDrainLoop()
         if (xSemaphoreTake(_txDone, portMAX_DELAY) != pdTRUE) continue;
 
         if (!canSend()) {
-            // Disconnected -- discard any pending retry, wait for reconnect
+            // Disconnected -- discard any pending retry, wait for reconnect.
             pendingN = 0;
+
+            // Also discard everything still queued.  This task is the ONLY reader
+            // of _txStream, so it is the safe place to do it.  Without this, a
+            // sketch blocked in send() (buffer full, portMAX_DELAY) is never woken
+            // and hangs forever, even after the phone reconnects.
+            // Re-check canSend() each pass so we stop at once if the phone has
+            // already reconnected and the sketch has started a new session.
+            uint8_t scratch[64];
+            while (!canSend() &&
+                   xStreamBufferReceive(_txStream, scratch, sizeof(scratch), 0) > 0) { }
+
             xSemaphoreGive(_txDone);
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
