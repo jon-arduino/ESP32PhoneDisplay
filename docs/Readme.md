@@ -343,7 +343,7 @@ bool isConnected() const;
 bool isInAPMode() const;
 
 // Power management — disables WiFi modem sleep for lower latency
-void setPowerSave(bool enable);   // default true
+void setPowerSave(bool enable);   // false = radio always awake; default: sleep only while idle
 ```
 
 #### Diagnostics

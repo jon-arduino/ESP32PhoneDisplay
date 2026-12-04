@@ -1,33 +1,28 @@
 # Changelog
 
-## Unreleased
-
-- Frame size limit: `GFX_MAX_FRAME_BYTES` (4096, header included) enforced in `ESP32PhoneDisplay` for all transports;
-  `WiFiTransport::send()` refuses frames larger than its buffer instead of waiting forever; titles limited to 128 characters.
-- Docs: replaced the outdated WiFi ring-buffer / 8 KB description (transport.md, protocol.md) with the real 4 KB frame limit.
-
-All notable changes to ESP32PhoneDisplay will be documented here.
+All notable changes to ESP32PhoneDisplay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-03-15
 ### Added
-- Initial release
-- `ESP32PhoneDisplay` core graphics class — full Adafruit_GFX-compatible API
-- `ESP32PhoneDisplay_Compat` — drop-in Adafruit_GFX subclass for zero-friction porting
-- `GraphicsTransport` abstract base — implement your own transport (LoRa, serial, etc.)
-- `BleTransport` — BLE transport using NimBLE-Arduino with stream buffer + drain task
-- `WiFiTransport` — WiFi transport using AsyncTCP with ping/pong heartbeat
-- `RemoteTouchScreen` — back-channel touch input compatible with Adafruit_TouchScreen API
-- Binary command protocol — single compact command per GFX operation, no pixel decomposition
-- Examples: BLE_HelloWorld, WiFi_HelloWorld, BLE_Telemetry, CompatLayer, CustomTransport
+- Connection-loss handling that is the same on BLE and WiFi: the phone resets to a blank display on every (re)connect and the sketch repaints from its own model in `onDisplayAvailable(true)`; `TOUCH_BEGIN` (`ts.begin`) sent last is the "display current" handshake.
+- `BleTransport::dropLink(holdOffMs)` and `WiFiTransport::dropLink(holdOffMs)` — test aids that drop the link without walking away.
+- `WiFiTransport::setPowerSaveWhileConnected(bool)`.
+- `GFX_MAX_FRAME_BYTES` (4096, header included): enforced in `ESP32PhoneDisplay` for every transport; an oversize command is dropped with a `[GFX]` warning. Titles are limited to 128 characters.
+- Examples: `BLE_TouchPaint3`, `WiFi_TouchPaint3` (repaint after reconnect, Serial/PRG test keys).
 
+### Changed
+- WiFi power save: modem sleep only while no phone is connected, radio awake while connected (modem sleep delayed pongs and touch by 100-300 ms and caused late pings).
+- `WiFiTransport::send()` refuses a frame larger than its buffer instead of waiting forever.
 
-# Changelog
+### Fixed
+- `BleTransport`: when the link is down the drain task discards queued bytes so `xStreamBufferReset()` on disconnect cannot be refused.
+- Docs: removed the outdated WiFi ring-buffer / 8 KB description; README Quick Start now compiles (`onDisplayAvailable`, `fillScreen`); examples table matches the repository.
+- Removed WiFi credentials from `BandwidthTest` (placeholders; history rewritten).
 
-## 1.0.0 — 2026-04-30
+## [1.0.0] - 2026-04-30
 
 Initial public release.
 
@@ -60,3 +55,15 @@ Initial public release.
 - `Breakout` — classic Breakout ported from Adafruit_TFTLCD (Enrique Albertos, public domain)
 - `Breakout_II` — fixed 30fps Breakout with speed multiplier and brick flash state machine
 - `CompatLayer`, `CustomTransport`, `SerialTest`
+
+## [0.1.0] - 2026-03-15
+### Added
+- Initial release
+- `ESP32PhoneDisplay` core graphics class — full Adafruit_GFX-compatible API
+- `ESP32PhoneDisplay_Compat` — drop-in Adafruit_GFX subclass for zero-friction porting
+- `GraphicsTransport` abstract base — implement your own transport (LoRa, serial, etc.)
+- `BleTransport` — BLE transport using NimBLE-Arduino with stream buffer + drain task
+- `WiFiTransport` — WiFi transport using AsyncTCP with ping/pong heartbeat
+- `RemoteTouchScreen` — back-channel touch input compatible with Adafruit_TouchScreen API
+- Binary command protocol — single compact command per GFX operation, no pixel decomposition
+- Examples: BLE_HelloWorld, WiFi_HelloWorld, BLE_Telemetry, CompatLayer, CustomTransport

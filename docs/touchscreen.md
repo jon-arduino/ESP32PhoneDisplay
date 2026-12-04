@@ -25,7 +25,7 @@ void setup() {
     while (!transport.canSend()) { delay(100); }
 
     display.begin(240, 320);
-    display.clear(0x0000);
+    display.fillScreen(0x0000);
 
     ts.begin();    // tell iPhone to start sending touch events
 }

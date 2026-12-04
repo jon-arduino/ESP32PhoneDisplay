@@ -26,7 +26,7 @@ The library speaks directly to the **RemoteGraphics iOS app** (available on the 
 
 ### Arduino Libraries
 - [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) — for `BleTransport` and `DualTransport`
-- [AsyncTCP](https://github.com/me-no-dev/AsyncTCP) — for `WiFiTransport` and `DualTransport`
+- [AsyncTCP](https://github.com/ESP32Async/AsyncTCP) (ESP32Async fork, 3.3.8 or newer) — for `WiFiTransport` and `DualTransport`
 - [Adafruit GFX Library](https://github.com/adafruit/Adafruit-GFX-Library) — for font types and compat layer
 
 Install all three via the Arduino Library Manager or PlatformIO before using this library.
@@ -45,10 +45,10 @@ BleTransport      transport;
 ESP32PhoneDisplay display(transport);
 
 void setup() {
-    transport.onSubscribed([](bool ready) {
-        if (ready) {
+    transport.onDisplayAvailable([](bool available) {
+        if (available) {                       // phone connected and ready: draw (again) from scratch
             display.begin(240, 320);
-            display.clear(0x0000);
+            display.fillScreen(0x0000);
             display.setCursor(20, 140);
             display.setTextColor(0xFFFF);
             display.setTextSize(3);
@@ -74,10 +74,12 @@ WiFiTransport     transport("your_ssid", "your_password");
 ESP32PhoneDisplay display(transport);
 
 void setup() {
-    transport.onConnected([]() {
-        display.begin(240, 320);
-        display.clear(0x001F);   // blue
-        display.flush();
+    transport.onDisplayAvailable([](bool available) {
+        if (available) {
+            display.begin(240, 320);
+            display.fillScreen(0x001F);   // blue
+            display.flush();
+        }
     });
     transport.begin();
 }
@@ -101,7 +103,7 @@ void loop() {}
 |------|-----------|------|---------|
 | BLE only | ~1300 | ~23 | — |
 | WiFi + BLE coexist | ~3500 | ~65 | ~80ms |
-| WiFi only (`setPowerSave(false)`) | ~5500 | ~100 | ~35ms |
+| WiFi only (radio awake, the default while connected) | ~5500 | ~100 | ~35ms |
 
 ---
 
@@ -197,11 +199,16 @@ BleTransport transport;
 ```cpp
 void begin();                            // start BLE advertising
 
-// Called when iPhone subscribes/unsubscribes to notifications
-void onSubscribed(std::function<void(bool)> cb);
+void onConnected(std::function<void()> cb);               // link up
+void onDisconnected(std::function<void()> cb);            // link lost (the app reconnects by itself)
+void onDisplayAvailable(std::function<void(bool)> cb);    // phone ready (true) / went to the background (false)
+void onRedrawRequest(std::function<void()> cb);           // phone asks for a repaint
 
-// Called when iPhone presses T1 (key='1') or T2 (key='2') in the app
+// Called when the phone presses button 1 (key='1') or button 2 (key='2')
 void onKey(std::function<void(uint8_t key)> cb);
+
+// Test aid: drop the link now; no advertising for holdOffMs (see "Connection loss")
+void dropLink(uint32_t holdOffMs = 0);
 ```
 
 #### Connection Interval
@@ -279,8 +286,14 @@ bool isConnected() const;
 bool isInAPMode() const;
 
 // Power management
-// setPowerSave(false) disables WiFi modem sleep for maximum throughput
-void setPowerSave(bool enable);   // default true
+// Default: modem sleep while no phone is connected, radio fully awake while one is
+// (modem sleep delays pongs and touch events by 100-300 ms).
+void setPowerSave(bool enable);                 // false = radio always awake
+void setPowerSaveWhileConnected(bool enable);   // true  = also sleep while connected (battery; laggy)
+
+// Test aid: close the connection now and refuse new ones for holdOffMs
+// (simulates walking out of range). See "Connection loss" below.
+void dropLink(uint32_t holdOffMs = 0);
 ```
 
 #### Diagnostics
@@ -453,11 +466,48 @@ public:
 
 ---
 
+## Connection loss and reconnect
+
+The phone is only a display. The ESP32 is always the master and the phone keeps no state for you:
+
+1. Every time the phone (re)connects it starts from a **blank display with touch off**.
+2. The library reports `onConnected` / `onDisconnected` / `onDisplayAvailable(bool)` and stores nothing.
+3. Your sketch keeps its own model of what is on screen and **repaints it** in `onDisplayAvailable(true)`.
+4. `ts.begin(...)` (which sends TOUCH_BEGIN) comes **last** in the repaint. The phone ignores touch until it arrives, so it doubles as the "display is current, send touch" handshake.
+
+```cpp
+volatile bool paintPending = false;
+transport.onDisplayAvailable([](bool available) { if (available) paintPending = true; });
+
+void loop() {
+    if (paintPending) { paintPending = false; paintAll(); }   // never draw inside the callback
+    ...
+}
+
+void paintAll() {
+    display.begin(240, 320);       // phone resets, touch off
+    display.setTitle("My app");
+    // ... redraw everything from your model ...
+    display.flush();
+    ts.begin(TOUCH_MODE_RESISTIVE, 16);   // touch on, last
+}
+```
+
+See `BLE_TouchPaint3` / `WiFi_TouchPaint3`: a dot ring buffer, one `paintAll()` used for both the first draw and every restore.
+
+**Out of range.** BLE: the app reconnects by itself when the ESP32 advertises again (supervision timeout 2 s). WiFi: the connection is dropped after the ping timeout (9 s) or a stalled send (5 s) and the app reconnects. Either way the sequence above runs again, so a sketch that repaints in `onDisplayAvailable` needs no other code.
+
+**Testing without walking away.** `transport.dropLink(holdOffMs)` closes the link now and, for `holdOffMs`, keeps the phone from reconnecting (BLE: stops advertising; WiFi: refuses connections). The TouchPaint3 examples call it from Serial (`d` = now, `D` = 6 s, `L` = 20 s) and the PRG button.
+
+**Frame size.** A single protocol frame is at most 4096 bytes including its header (`GFX_MAX_FRAME_BYTES`). `drawBitmap` / `drawRGBBitmap` split large images into strips automatically; a command that would exceed the limit is dropped with a `[GFX]` warning.
+
+---
+
 ## Touch Input — Important Notes
 
 ### Logging from BLE Callbacks
 
-BLE callbacks (`onKey`, `onSubscribed`, `onConnInterval`) run on core 0 (the NimBLE host task). `Serial.printf()` is unreliable from this context because the ESP32's UART TX interrupt can be masked by NimBLE internal critical sections and flash cache operations.
+BLE callbacks (`onKey`, `onConnected`, `onDisconnected`, `onDisplayAvailable`, `onConnInterval`) run on core 0 (the NimBLE host task). `Serial.printf()` is unreliable from this context because the ESP32's UART TX interrupt can be masked by NimBLE internal critical sections and flash cache operations.
 
 **Espressif's documented solution** for logging from BLE callbacks is `ESP_DRAM_LOGx`:
 
@@ -537,17 +587,19 @@ void loop() {
 | Example | Transport | Description |
 |---------|-----------|-------------|
 | `BLE_HelloWorld` | BLE | Minimal text display |
-| `BLE_TouchButtons` | BLE | Touch-driven button UI |
-| `BLE_TouchPaint` | BLE | Finger drawing with path API |
-| `BLE_Telemetry` | BLE | Real-time sensor display |
 | `WiFi_HelloWorld` | WiFi | Minimal WiFi display |
+| `BLE_TouchButtons` | BLE | Touch-driven button UI |
+| `BLE_TouchPaint`, `BLE_TouchPaint2` | BLE | Finger drawing (earlier versions) |
+| `BLE_TouchPaint3` | BLE | Finger drawing that survives a lost connection: keeps its own dot history and repaints on reconnect; test keys to force a drop |
+| `WiFi_TouchPaint3` | WiFi | Same as `BLE_TouchPaint3` over WiFi |
 | `DualTransport_TouchPaint` | Dual | TouchPaint with auto transport switching |
+| `BLE_Telemetry` | BLE | Real-time sensor display |
 | `BandwidthTest` | Dual | Measures fillRect/s and KB/s throughput |
-| `Breakout` | BLE | Classic Breakout — ported from Adafruit_TFTLCD |
-| `Breakout_II` | BLE | Fixed 30fps Breakout with speed multiplier |
-| `CompatLayer` | BLE | Demonstrates ESP32PhoneDisplay_Compat API |
+| `Breakout`, `Breakout2` | BLE | Classic Breakout ported from Adafruit_TFTLCD; `Breakout2` runs at a fixed frame rate |
+| `GFX_Pointer` | BLE | Adafruit_GFX pointer / compat-layer demo |
+| `Phone_Bitmaps`, `Phone_Bitmaps_bt` | WiFi / BLE | 1-bit, RGB565 and grayscale bitmaps |
+| `BLE_protocol_diagnostic` | BLE | Protocol smoke test and back-channel counters |
 | `CustomTransport` | Custom | Shows how to implement GraphicsTransport |
-| `SerialTest` | — | Protocol smoke test via Serial |
 
 ---
 
@@ -560,7 +612,7 @@ Add to `platformio.ini`:
 ```ini
 lib_deps =
     h2zero/NimBLE-Arduino @ ^2.0.0
-    me-no-dev/AsyncTCP @ ^1.1.1
+    ESP32Async/AsyncTCP @ ^3.3.8
     adafruit/Adafruit GFX Library @ ^1.11.0
     # ESP32PhoneDisplay from local path or GitHub
 ```
@@ -579,7 +631,7 @@ Install **RemoteGraphics** from the App Store. The app supports:
 
 - BLE connection — tap BLE, select your device
 - WiFi connection — tap WiFi, enter hostname or IP
-- T1 / T2 buttons — sent as `onKey` callbacks to your sketch
+- Up to two toolbar buttons (`setButton1/2`) — presses arrive as `onKey` callbacks in your sketch
 - Full-screen touch — coordinates mapped to virtual display space
 - Auto-reconnect
 
@@ -606,8 +658,9 @@ sketch (loop, core 1)
 
 Back-channel (iPhone → ESP32) carries:
 - Touch DOWN / MOVE / UP events
-- T1 / T2 key presses
+- Button 1 / Button 2 presses (`onKey`)
 - Pong responses (WiFi heartbeat)
+- Display-available and redraw requests (phone connected / ready / came back to the foreground)
 
 ---
 
