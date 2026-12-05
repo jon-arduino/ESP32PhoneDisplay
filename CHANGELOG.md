@@ -56,7 +56,7 @@ Initial public release.
 - `Breakout_II` — fixed 30fps Breakout with speed multiplier and brick flash state machine
 - `CompatLayer`, `CustomTransport`, `SerialTest`
 
-## [0.1.0] - 2026-03-15
+## [1.1.0] - 2026-12-05
 ### Added
 - Initial release
 - `ESP32PhoneDisplay` core graphics class — full Adafruit_GFX-compatible API
