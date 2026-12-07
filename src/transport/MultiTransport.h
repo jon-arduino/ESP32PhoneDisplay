@@ -43,7 +43,7 @@
 //    onDisplayAvailable(false)  when no display is available any more
 //    onRedrawRequest  from any display, at most once per redrawMinGapMs()
 //    onTouch / onKey  forwarded from every entry.  (Input owner rule — ignore
-//                     input from a non-owner — arrives in stage 3.)
+//                     input from a non-owner — arrives in stage 4.)
 //
 //  Threading: callbacks run in the entries' receive tasks.  Set a flag there and
 //  draw in loop().  send() is for the sketch task only.
