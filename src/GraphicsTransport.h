@@ -58,4 +58,28 @@ public:
                                             int16_t x,
                                             int16_t y,
                                             uint8_t z)> cb) {}
+
+    // ── Events (optional, additive) ───────────────────────────────────────────
+    // These used to exist only on the concrete transports (BleTransport,
+    // WiFiTransport).  They are on the base so MultiTransport can drive any
+    // transport through the interface.  Defaults do nothing, so custom
+    // transports written before this change compile and behave as before.
+    // Callbacks run in the transport's receive task, not in loop(): set a flag
+    // there and draw in loop().
+    virtual void onConnected      (std::function<void()> cb)        {}
+    virtual void onDisconnected   (std::function<void()> cb)        {}
+    virtual void onKey            (std::function<void(uint8_t)> cb) {}
+    virtual void onRedrawRequest  (std::function<void()> cb)        {}
+    virtual void onDisplayAvailable(std::function<void(bool)> cb)   {}
+
+    // ── Flow control hooks used by MultiTransport (optional) ──────────────────
+    // Bytes send() can take right now without waiting.  SIZE_MAX (default)
+    // means "unknown": the transport blocks inside send() with its own
+    // timeouts, exactly as before.  Must not block.
+    virtual size_t txSpace() const { return (size_t)-1; }
+
+    // Close the current client from the sketch side (the link then goes
+    // through the normal disconnect path, and the client may reconnect).
+    // Used to cut a display that has stopped draining.  No-op by default.
+    virtual void disconnectClient() {}
 };

@@ -116,6 +116,15 @@ bool WiFiTransport::canSend() const
     return _client != nullptr && _client->connected();
 }
 
+size_t WiFiTransport::txSpace() const
+{
+    if (!canSend() || !_writeMutex) return 0;
+    if (xSemaphoreTake(_writeMutex, pdMS_TO_TICKS(5)) != pdTRUE) return 0;   // busy: report "no room yet"
+    size_t used  = _txBuf.size();
+    xSemaphoreGive(_writeMutex);
+    return (used >= TX_BUF_RESERVE) ? 0 : (TX_BUF_RESERVE - used);
+}
+
 bool WiFiTransport::isConnected() const
 {
     return _apMode || (WiFi.status() == WL_CONNECTED);

@@ -112,13 +112,13 @@ public:
     void setDeviceName(const char* name) { _deviceName = name; }
 
     // ── Callbacks ─────────────────────────────────────────────────────────────
-    void onConnected   (std::function<void()> cb)         { _onConnected    = cb; }
-    void onDisconnected(std::function<void()> cb)         { _onDisconnected = cb; }
+    void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
+    void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }
     void onFirstPong   (std::function<void()> cb)         { _ping.onFirstPong(cb); }
     void onRtt         (std::function<void(uint32_t)> cb) { _ping.onRtt(cb); }
-    void onKey          (std::function<void(uint8_t)> cb)  { _bc.onKey(cb);           }
-    void onRedrawRequest(std::function<void()> cb)        { _bc.onRedrawRequest(cb); }
-    void onDisplayAvailable(std::function<void(bool)> cb)   { _bc.onDisplayAvailable(cb); }
+    void onKey          (std::function<void(uint8_t)> cb) override { _bc.onKey(cb); }
+    void onRedrawRequest(std::function<void()> cb) override { _bc.onRedrawRequest(cb); }
+    void onDisplayAvailable(std::function<void(bool)> cb) override { _bc.onDisplayAvailable(cb); }
 
     // ── SoftAP switch ─────────────────────────────────────────────────────────
     void switchToSoftAP();
@@ -133,6 +133,11 @@ public:
     //                  re-bind the port while the old connection lingers in
     //                  TIME_WAIT, which would leave the ESP deaf until reboot.)
     void dropLink(uint32_t holdOffMs = 0);
+
+    // MultiTransport hooks: free room in the TX buffer (never blocks for long),
+    // and closing the current client so the phone reconnects.
+    size_t txSpace() const override;
+    void   disconnectClient() override { dropClient("disconnectClient"); }
 
 private:
     // ── Credentials ───────────────────────────────────────────────────────────

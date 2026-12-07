@@ -12,6 +12,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `WiFiTransport::setPowerSaveWhileConnected(bool)`.
 - `GFX_MAX_FRAME_BYTES` (4096, header included): enforced in `ESP32PhoneDisplay` for every transport; an oversize command is dropped with a `[GFX]` warning. Titles are limited to 128 characters.
 - Examples: `BLE_TouchPaint3`, `WiFi_TouchPaint3` (repaint after reconnect, Serial/PRG test keys).
+- `MultiTransport` (stage 1 of the multi-display plan): drives up to 4 transports at once with the same picture (for example BLE + WiFi). Throttles to the slowest display; disconnects a display only if it accepts nothing for 2 s (`setStallTimeoutMs`). Aggregates `onConnected`, `onDisconnected`, `onDisplayAvailable`, `onRedrawRequest` (rate-limited). Example `Multi_TouchPaint3`. Input-owner rule follows in a later stage.
+- `GraphicsTransport` base: `onConnected`, `onDisconnected`, `onKey`, `onRedrawRequest`, `onDisplayAvailable`, `txSpace()` and `disconnectClient()` as optional virtuals with do-nothing defaults. Existing transports and sketches are unchanged.
 
 ### Changed
 - WiFi power save: modem sleep only while no phone is connected, radio awake while connected (modem sleep delayed pongs and touch by 100-300 ms and caused late pings).

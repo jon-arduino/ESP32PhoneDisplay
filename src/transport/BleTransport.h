@@ -80,12 +80,20 @@ public:
     }
 
     // Callbacks
-    void onKey(std::function<void(uint8_t)> cb)                     { _bc.onKey(cb);   }
-    void onRedrawRequest(std::function<void()> cb)                   { _bc.onRedrawRequest(cb); }
-    void onDisplayAvailable(std::function<void(bool)> cb)             { _bc.onDisplayAvailable(cb); }
+    void onKey(std::function<void(uint8_t)> cb) override            { _bc.onKey(cb);   }
+    void onRedrawRequest(std::function<void()> cb) override          { _bc.onRedrawRequest(cb); }
+    void onDisplayAvailable(std::function<void(bool)> cb) override   { _bc.onDisplayAvailable(cb); }
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _bc.onTouch(cb); }
-    void onConnected   (std::function<void()> cb) { _onConnected    = cb; }
-    void onDisconnected(std::function<void()> cb) { _onDisconnected = cb; }
+    void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
+    void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }
+
+    // MultiTransport hooks: free room in the TX stream buffer, and a drop of
+    // the current link (advertising restarts at once; the phone reconnects).
+    size_t txSpace() const override
+    {
+        return _txStream ? xStreamBufferSpacesAvailable(_txStream) : 0;
+    }
+    void disconnectClient() override { dropLink(0); }
 
     // Back-channel parser diagnostics
     BackChannelParser::Stats bcStats() const { return _bc.getStats(); }
