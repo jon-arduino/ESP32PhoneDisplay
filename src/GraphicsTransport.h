@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <functional>
+#include "Protocol.h"
 
 // -----------------------------------------------------------------------------
 //  GraphicsTransport — abstract base class for all display transports
@@ -71,6 +72,15 @@ public:
     virtual void onKey            (std::function<void(uint8_t)> cb) {}
     virtual void onRedrawRequest  (std::function<void()> cb)        {}
     virtual void onDisplayAvailable(std::function<void(bool)> cb)   {}
+
+    // Link protocol and features of the display(s) behind this transport.
+    // onVersion fires when a display answers the library's version query.
+    // protocolLevel(): major<<8|minor, 1.0 when unknown.  caps(): GFX_CAP_* bits the
+    // display declared; GFX_CAPS_UNKNOWN (everything allowed) until one answers, so a
+    // sketch on a single plain transport sees no change.
+    virtual void     onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) {}
+    virtual uint16_t protocolLevel() const { return GFX_PROTOCOL_1_0; }
+    virtual uint32_t caps()          const { return GFX_CAPS_UNKNOWN; }
 
     // ── Flow control hooks used by MultiTransport (optional) ──────────────────
     // Bytes send() can take right now without waiting.  SIZE_MAX (default)

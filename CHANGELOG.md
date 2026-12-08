@@ -13,6 +13,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `GFX_MAX_FRAME_BYTES` (4096, header included): enforced in `ESP32PhoneDisplay` for every transport; an oversize command is dropped with a `[GFX]` warning. Titles are limited to 128 characters.
 - Examples: `BLE_TouchPaint3`, `WiFi_TouchPaint3` (repaint after reconnect, Serial/PRG test keys).
 - `MultiTransport` (stage 1 of the multi-display plan): drives up to 4 transports at once with the same picture (for example BLE + WiFi). Throttles to the slowest display; disconnects a display only if it accepts nothing for 2 s (`setStallTimeoutMs`). Aggregates `onConnected`, `onDisconnected`, `onDisplayAvailable`, `onRedrawRequest` (rate-limited). Example `Multi_TouchPaint3`. Input-owner rule follows in a later stage.
+- Link protocol level and capabilities: `GFX_CMD_VERSION_QUERY` (0x0B) and `BC_CMD_VERSION` (0xE3). `MultiTransport` asks each display when it becomes available and exposes `protocolLevel()` and `caps()` (the common set); `ESP32PhoneDisplay::protocolLevel()`, `displayCaps()`, `supports()`. Commands a display has said it cannot show are skipped with one warning. Displays that do not answer are treated as protocol 1.0 with nothing restricted, so existing sketches and apps are unchanged.
 - `GraphicsTransport` base: `onConnected`, `onDisconnected`, `onKey`, `onRedrawRequest`, `onDisplayAvailable`, `txSpace()` and `disconnectClient()` as optional virtuals with do-nothing defaults. Existing transports and sketches are unchanged.
 
 ### Changed

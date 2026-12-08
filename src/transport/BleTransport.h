@@ -83,6 +83,7 @@ public:
     void onKey(std::function<void(uint8_t)> cb) override            { _bc.onKey(cb);   }
     void onRedrawRequest(std::function<void()> cb) override          { _bc.onRedrawRequest(cb); }
     void onDisplayAvailable(std::function<void(bool)> cb) override   { _bc.onDisplayAvailable(cb); }
+    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _bc.onVersion(cb); }
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _bc.onTouch(cb); }
     void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
     void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }

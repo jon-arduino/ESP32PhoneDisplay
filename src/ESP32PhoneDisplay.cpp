@@ -32,8 +32,42 @@ static bool frameTooBig(uint8_t cmd, uint32_t total)
     return true;
 }
 
+// Capability a command needs from the display (0 = always allowed).  Only displays that
+// ANSWERED the version query can refuse a command: until then, and on plain single
+// transports, caps() is "unknown = everything allowed" and nothing changes.
+static uint32_t capForCmd(uint8_t cmd)
+{
+    if (cmd >= GFX_CMD_DRAW_BITMAP     && cmd <= GFX_CMD_DRAW_BITMAP_FG)  return GFX_CAP_BITMAP_1BIT;
+    if (cmd >= GFX_CMD_DRAW_RGB_BITMAP && cmd <= GFX_CMD_DRAW_GRAY_BITMAP) return GFX_CAP_BITMAP_RGB;
+    switch (cmd) {
+        case GFX_CMD_SET_FONT:                                         return GFX_CAP_FONTS;
+        case GFX_CMD_SET_TITLE:                                        return GFX_CAP_TITLE;
+        case GFX_CMD_CLEAR_BUTTONS: case GFX_CMD_ADD_BUTTON:           return GFX_CAP_KEYS;
+        case GFX_CMD_TOUCH_BEGIN: case GFX_CMD_TOUCH_END: case GFX_CMD_TOUCH_DELAY: return GFX_CAP_TOUCH;
+        default:                                                       return 0;
+    }
+}
+
+// True (and a one-time warning per feature) when the display set cannot show this command.
+static bool unsupported(uint8_t cmd, const GraphicsTransport &t)
+{
+    uint32_t need = capForCmd(cmd);
+    if (!need || (t.caps() & need)) return false;
+    static uint32_t warned = 0;
+    if (!(warned & need)) {
+        warned |= need;
+        Serial.printf("[GFX] cmd 0x%02X skipped: the connected display does not support it (feature 0x%02X)\n",
+                      cmd, (unsigned)need);
+    }
+    return true;
+}
+
+uint16_t ESP32PhoneDisplay::protocolLevel() const { return _transport.protocolLevel(); }
+uint32_t ESP32PhoneDisplay::displayCaps()   const { return _transport.caps(); }
+
 void ESP32PhoneDisplay::sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen)
 {
+    if (unsupported(cmd, _transport)) return;
     if (frameTooBig(cmd, 4u + payloadLen)) return;
     const uint16_t len   = static_cast<uint16_t>(1 + payloadLen);
     const uint16_t total = static_cast<uint16_t>(3 + 1 + payloadLen);
@@ -76,6 +110,7 @@ void ESP32PhoneDisplay::sendCommandWithTails(uint8_t cmd,
 {
     const uint32_t payloadLen = (uint32_t)fixedLen + l1 + l2;
     const uint32_t total      = 4 + payloadLen;               // magic + len(2) + cmd + payload
+    if (unsupported(cmd, _transport)) return;
     if (frameTooBig(cmd, total)) return;                      // also guarantees it fits the 16-bit length field
 
     uint8_t *buf = (uint8_t *)malloc(total);

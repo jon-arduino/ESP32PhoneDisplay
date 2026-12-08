@@ -39,6 +39,10 @@ enum GfxCommand : uint8_t
     GFX_CMD_ADD_BUTTON      = 0x0A,  // payload: keyCode(u8) labelLen(u8) label(utf8)
                                       //   keyCode: BC_CMD_KEY1(0xF2) or BC_CMD_KEY2(0xF3)
                                       //   KEY1 always renders left of KEY2
+    GFX_CMD_VERSION_QUERY   = 0x0B,  // no payload — "what link protocol and features do you support?"
+                                      //   Sent by the library when a display becomes available.  The
+                                      //   display answers BC_CMD_VERSION (Protocol.h).  Displays that
+                                      //   do not know it ignore it (they are protocol 1.0).
     // Reserved: GFX_CMD_FLUSH_SYNC = 0x04  — future sprint
 
 
