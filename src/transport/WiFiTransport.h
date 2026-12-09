@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GfxRadio.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <AsyncTCP.h>
@@ -158,6 +159,12 @@ private:
     {
         if (!WiFi.isConnected()) return;   // STA only; applied again on (re)connect
         bool sleep = _powerSave && (!_client || _sleepWhileConnected);
+        if (!sleep && gfxBluetoothActive()) {
+            // WiFi and BLE share the radio: ESP-IDF aborts if modem sleep is off while BLE is on.
+            static bool told = false;
+            if (!told) { told = true; Serial.println("[WiFi] BLE is active: keeping WiFi modem sleep on (required by ESP-IDF)"); }
+            sleep = true;
+        }
         WiFi.setSleep(sleep);
     }
 
