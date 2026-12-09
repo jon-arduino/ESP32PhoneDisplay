@@ -38,8 +38,8 @@
 #define DKGREY  0x4208
 
 // ── Layout ────────────────────────────────────────────────────────────────────
-#define DISP_W       240
-#define DISP_H       320
+#define DISP_W       320
+#define DISP_H       480
 #define HEADER_H      24
 #define SWATCH_H      30
 #define SWATCH_W      30
