@@ -231,8 +231,8 @@ private:
             if (space > lastSpace) lastProgress = millis();   // it is draining
             lastSpace = space;
             if (millis() - lastProgress >= _stallMs) {
-                Serial.printf("[Multi] entry %u made no progress for %u ms -- disconnecting it\n",
-                              (unsigned)i, (unsigned)_stallMs);
+                Serial.printf("[Multi] entry %u made no progress for %u ms (room %u, need %u) -- disconnecting it\n",
+                              (unsigned)i, (unsigned)_stallMs, (unsigned)space, (unsigned)len);
                 _stallDrops++;
                 t->disconnectClient();
                 return false;

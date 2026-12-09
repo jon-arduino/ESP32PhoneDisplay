@@ -176,6 +176,8 @@ private:
     static_assert(TX_BUF_RESERVE >= GFX_MAX_FRAME_BYTES, "a maximum-size frame must fit the WiFi buffer");
 
     std::vector<uint8_t> _txBuf;
+
+    volatile size_t      _flushSent = 0;   // bytes of _txBuf already pushed to TCP by the flush in progress
     uint32_t             _lastSendMs  = 0;  // last send() call time
     uint32_t             _lastFlushMs = 0;  // last flush time (auto-flush reference)
     SemaphoreHandle_t    _writeMutex = nullptr;
