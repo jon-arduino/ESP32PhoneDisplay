@@ -42,8 +42,19 @@
 //                               (the sketch repaints; all displays get it)
 //    onDisplayAvailable(false)  when no display is available any more
 //    onRedrawRequest  from any display, at most once per redrawMinGapMs()
-//    onTouch / onKey  forwarded from every entry.  (Input owner rule — ignore
-//                     input from a non-owner — arrives in stage 4.)
+//    onTouch / onKey  only from the INPUT OWNER (see below)
+//
+//  Input owner (stage 4)
+//    One display owns input.  Input from any other display is DISCARDED on arrival: it is not
+//    buffered and never reaches the sketch later.  The first display to send input becomes the
+//    owner.  After the owner has been silent for the idle time (default 5 s) and has no finger
+//    down, another display's next event takes over, and that first event is delivered.  So a
+//    touch-down on a non-owner within the idle time is lost; the user touches again afterwards.
+//    The owner is never replaced while its finger is down.  If the owner disconnects with a
+//    finger down (or its finger-down goes silent for 2 x the idle time), the sketch gets a
+//    touch-up so no stroke sticks; a disconnect releases ownership at once.
+//    Keys and buttons follow the same rule.  setInputIdleMs(0) turns the rule off (every
+//    display's input passes through, as in stage 1).  inputOwner() tells which entry owns input.
 //
 //  Protocol level and capabilities (stage 2)
 //    When a display becomes available the library sends it GFX_CMD_VERSION_QUERY (from
@@ -81,10 +92,8 @@ public:
         t.onDisplayAvailable([this, i](bool on) { entryAvailable(i, on); });
         t.onRedrawRequest([this]()     { entryRedraw(); });
         t.onVersion([this, i](uint8_t major, uint8_t minor, uint32_t c) { entryVersion(i, major, minor, c); });
-        t.onKey([this](uint8_t k)      { if (_onKey) _onKey(k); });
-        t.onTouch([this](uint8_t c, int16_t x, int16_t y, uint8_t z) {
-            if (_onTouch) _onTouch(c, x, y, z);
-        });
+        t.onKey([this, i](uint8_t k)   { entryKey(i, k); });
+        t.onTouch([this, i](uint8_t c, int16_t x, int16_t y, uint8_t z) { entryTouch(i, c, x, y, z); });
         return true;
     }
 
@@ -92,6 +101,21 @@ public:
     // An entry that accepts no bytes for this long is disconnected.
     void     setStallTimeoutMs(uint32_t ms) { _stallMs = ms; }
     uint32_t stallTimeoutMs() const         { return _stallMs; }
+
+    // Input owner idle time: how long the owner must be silent (and have no finger down) before
+    // another display can take over.  0 = no owner rule, all input passes through.
+    void     setInputIdleMs(uint32_t ms)    { _inputIdleMs = ms; }
+    uint32_t inputIdleMs() const            { return _inputIdleMs; }
+
+    // Entry that owns input now, or -1 if nobody does (none yet, or idle long enough to be free).
+    int8_t   inputOwner() const
+    {
+        int8_t o = _owner;
+        if (o < 0 || !_e[o].connected) return -1;
+        if (!_fingerDown && _inputIdleMs && (millis() - _lastInputMs) >= _inputIdleMs) return -1;
+        return o;
+    }
+    uint32_t inputDiscarded() const         { return _inputDiscarded; }   // events ignored (not the owner)
 
     // Redraw requests closer together than this are merged (stops two displays
     // from ping-ponging repaints).
@@ -265,6 +289,7 @@ private:
             lastGone = true;
             for (uint8_t k = 0; k < _n; k++) if (_e[k].connected) lastGone = false;
         }
+        releaseOwner(i);
         if (wasAvailable && availableCount() == 0 && _onAvailable) _onAvailable(false);
         if (lastGone && _onDisconnected) _onDisconnected();
     }
@@ -289,6 +314,74 @@ private:
         if (fire && _onAvailable) _onAvailable(on);
     }
 
+    // ── Input owner ───────────────────────────────────────────────────────────
+    // Decide whether an input event from entry i goes through.  Takes the lock for the decision,
+    // delivers outside it.  The caller delivers only when this returns true.
+    bool acceptInput(uint8_t i, bool isTouch, uint8_t cmd, int16_t x, int16_t y, bool &synthUp, int16_t &upX, int16_t &upY)
+    {
+        synthUp = false; upX = upY = 0;
+        if (!_inputIdleMs) return true;                         // rule off
+        uint32_t now = millis();
+        bool takeover = false;
+        {
+            std::lock_guard<std::mutex> g(_m);
+            // A finger that has been down far too long without any event is stale (lost touch-up).
+            if (_owner >= 0 && _fingerDown && (now - _lastInputMs) >= 2 * _inputIdleMs) {
+                synthUp = true; upX = _lastX; upY = _lastY;      // coordinates of the stale stroke
+                _fingerDown = false;                            // let the new event decide below
+            }
+            bool free = (_owner < 0) || !_e[_owner].connected ||
+                        (!_fingerDown && (now - _lastInputMs) >= _inputIdleMs);
+            if (_owner == (int8_t)i) {
+                // owner: through
+            } else if (free) {
+                takeover = true;
+                _owner = (int8_t)i;
+                _fingerDown = false;
+            } else {
+                _inputDiscarded++;
+                return false;                                   // not the owner: discard, never buffer
+            }
+            _lastInputMs = now;
+            if (isTouch) {
+                if (cmd == BC_CMD_TOUCH_DOWN || cmd == BC_CMD_TOUCH_MOVE) { _fingerDown = true; _lastX = x; _lastY = y; }
+                else if (cmd == BC_CMD_TOUCH_UP)                          { _fingerDown = false; }
+            }
+        }
+        if (takeover) Serial.printf("[Multi] input: display %u took over\n", (unsigned)i);
+        return true;
+    }
+
+    void entryTouch(uint8_t i, uint8_t c, int16_t x, int16_t y, uint8_t z)
+    {
+        bool synth; int16_t ux, uy;
+        if (!acceptInput(i, true, c, x, y, synth, ux, uy)) return;
+        if (synth && _onTouch) _onTouch(BC_CMD_TOUCH_UP, ux, uy, BC_TOUCH_Z_NONE);   // close the stale stroke
+        if (_onTouch) _onTouch(c, x, y, z);
+    }
+
+    void entryKey(uint8_t i, uint8_t k)
+    {
+        bool synth; int16_t ux, uy;
+        if (!acceptInput(i, false, 0, 0, 0, synth, ux, uy)) return;
+        if (synth && _onTouch) _onTouch(BC_CMD_TOUCH_UP, ux, uy, BC_TOUCH_Z_NONE);
+        if (_onKey) _onKey(k);
+    }
+
+    // An entry went away.  If it owned input, free it now, and end its stroke if a finger was down.
+    void releaseOwner(uint8_t i)
+    {
+        bool synth = false;
+        {
+            std::lock_guard<std::mutex> g(_m);
+            if (_owner != (int8_t)i) return;
+            synth = _fingerDown;
+            _owner = -1; _fingerDown = false;
+        }
+        Serial.printf("[Multi] input: display %u left, input is free\n", (unsigned)i);
+        if (synth && _onTouch) _onTouch(BC_CMD_TOUCH_UP, _lastX, _lastY, BC_TOUCH_Z_NONE);
+    }
+
     void entryRedraw()
     {
         uint32_t now = millis();
@@ -304,6 +397,13 @@ private:
     Entry    _e[MAX_ENTRIES];
     uint8_t  _n = 0;
     std::mutex _m;
+
+    uint32_t _inputIdleMs = 5000;
+    volatile int8_t   _owner = -1;          // entry that owns input, -1 = nobody
+    volatile bool     _fingerDown = false;  // the owner has a finger down
+    volatile uint32_t _lastInputMs = 0;
+    volatile int16_t  _lastX = 0, _lastY = 0;
+    volatile uint32_t _inputDiscarded = 0;
 
     uint32_t _stallMs     = 2000;
     uint32_t _redrawGapMs = 300;

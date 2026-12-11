@@ -17,8 +17,10 @@
 //     "[Multi] entry ... made no progress" message) and the other display
 //     carries on.  A slow display that keeps draining is only throttled.
 //
-// Touch: both displays can send touch.  Stage 1 forwards touch from either
-// (no owner rule yet), so use one display at a time while testing.
+// Input: one display owns touch and keys.  Input from the other displays is ignored (not queued).
+// After the owner has been silent for 5 s (and has no finger down), the next display to touch
+// becomes the owner and its touch goes through (touch again if your first touch was ignored).
+// The owner changes are printed ("[Multi] input: display N took over").  Serial: i = who owns input.
 //
 #include <ESP32PhoneDisplay.h>
 #include <transport/BleTransport.h>
@@ -284,6 +286,7 @@ void pollTestControls()
         else if (c == 'B') ble.dropLink(6000);
         else if (c == 'w') wifi.dropLink(0);
         else if (c == 'W') wifi.dropLink(6000);
+        else if (c == 'i') Serial.printf("[Multi] input owner: %d (-1 = free)\n", (int)transport.inputOwner());
     }
 
 #if TEST_BUTTON_PIN >= 0
