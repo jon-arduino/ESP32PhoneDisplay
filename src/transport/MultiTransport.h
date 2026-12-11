@@ -200,7 +200,10 @@ private:
             if (!_e[i].queryPending) continue;
             _e[i].queryPending = false;
             if (!_e[i].t->canSend()) continue;
-            if (waitForRoom(i, sizeof(q))) _e[i].t->send(q, sizeof(q));
+            if (waitForRoom(i, sizeof(q))) {
+                _e[i].t->send(q, sizeof(q));
+                Serial.printf("[Multi] display %u: version query sent\n", (unsigned)i);
+            }
         }
     }
 
