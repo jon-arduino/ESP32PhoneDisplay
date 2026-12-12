@@ -13,7 +13,7 @@ Branches `multi-stage1` (ESP32PhoneDisplay, PR #8) and `multi-hooks` (ESP32WebDi
 | 2 Protocol level query (`VERSION_QUERY` 0x0B, `VERSION` 0xE3, caps) | built; web e2e passes; **not yet seen working on a board** (no `[Multi] display N: link protocol` line yet; a "version query sent" log line was added to find out why) |
 | 3 Joins, leaves, repaint | not started; basic joins, leaves and drops were exercised in the board tests above |
 | 4 Input owner (5 s rule, ignore non-owner input) | built 2026-12-11; host-tested (ignored input never replays, takeover after idle, mid-stroke protection, stale-finger and disconnect touch-up, keys, rule off); **not yet tried on a board** |
-| 5 TftSink | not started |
+| 5 Real TFT (`multi.add(tft)`) | built 2026-12-11; host-tested against the real Adafruit_GFX; **not yet tried on a board** (needs TFT type and pins for an example) |
 | 6 Docs, retire DualTransport | not started |
 | Replaced-viewer rule (web): close code 4001, page stops reconnecting, "Take it back" | built 2026-12-10; e2e passes; not yet tried on a board |
 
@@ -79,11 +79,13 @@ Buffers today: BLE 8 KB stream buffer (drained at about 17 KB/s), WiFi 4 KB, Web
 - Keys and buttons follow the same rule (the sketch can ask who owns input).
 - TOUCH_BEGIN is sent once by the sketch at the end of its repaint, to all displays.
 
-### 3.5 TftSink (real display)
-- A `GraphicsTransport` that decodes the frame stream and draws it on any `Adafruit_GFX` object, so the TFT shows exactly what the phone shows. Decoder written once in C++ (the opcode set is the one the browser already implements).
-- Canvas size comes from the TFT; rotation and colour order configured once.
-- Touch panel (for example Adafruit_TouchScreen) is one more input source and follows the owner rule.
-- Limits to check: custom fonts and UTF-8 are not in the protocol yet (issues #5, #6), so the TFT and the phone behave the same (both limited).
+### 3.5 Real TFT (revised 2026-12-11)
+The TFT is a real `Adafruit_GFX` display, so it needs no decoder, mapping, redraw or buffer: `multi.add(tft)` is the only call the sketch makes, and `ESP32PhoneDisplay` makes every drawing call on the TFT as a plain Adafruit_GFX call in addition to sending the frame to the phones. (The first idea, a `TftSink` transport that decodes the byte stream, was dropped.)
+- The sketch sets the TFT up itself (`tft.begin()`, rotation) and passes its size to `display.begin(w, h)`; a mismatch is reported once.
+- Always present: `onDisplayAvailable(false)` never fires while it is attached; `true` fires once at start so the sketch paints it. A phone joining makes the sketch repaint, which also redraws the TFT (decision 6).
+- Calls run in the sketch task and take as long as the TFT needs (a slow TFT slows the sketch, as without any phone). Real fonts (`setFont`) work on the TFT even where phones lack them.
+- Known difference: `drawGrayscaleBitmap` is the real Adafruit call (the gray value is used as a colour); phones show a gray ramp (documented in bitmap-protocol.md).
+- Touch panel: `multi.setLocalTouch(reader)`; polled from `RemoteTouchScreen`; follows the input-owner rule ("display TFT"). `multi.localKey(k)` for a board button.
 
 ### 3.6 Protocol level and capabilities (new)
 Needed because the displays differ: the TFT decoder, a browser and the iPhone app will not all support the same features (custom fonts and UTF-8, issues #5 and #6, are not in 1.0 at all), and 1.1 will add acks and resume.
@@ -126,8 +128,8 @@ Each stage ships on its own and can be the last one.
 - **Tests:** owner paints, second display touches within 5 s (ignored and not replayed later), after 5 s (first event takes over and is delivered, no stuck stroke); nothing from the ignored touches arrives after takeover; owner mid-stroke never loses input; owner disconnects, other takes over at once; keys follow the same rule.
 - **Exit:** two people can use the display one after the other with no stuck state.
 
-### Stage 5 — TftSink
-- Frame decoder to `Adafruit_GFX`, size and rotation, then TFT touch input.
+### Stage 5 — Real TFT (revised 2026-12-11)
+- `multi.add(tft)`: forwarding of the Adafruit_GFX calls, announce once, never unavailable, `setLocalTouch`, `localKey`. Built 2026-12-11; host-tested (pixels identical to direct calls, touch owner rule); not yet tried on a board.
 - **Tests:** HelloWorld, TouchPaint3, Breakout and the bitmap examples on the TFT match the phone and the browser (compare with the browser's pixel reference); touch on the TFT draws; takeover between TFT and a phone.
 - **Exit:** the TFT is a normal display in the set.
 

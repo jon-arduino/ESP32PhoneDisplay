@@ -24,6 +24,23 @@
 //  Use the MultiTransport's callbacks, not the entries': add() installs its own
 //  callbacks on each entry and would replace yours.
 //
+//  A real TFT (any Adafruit_GFX display) is added with the same call:
+//
+//      Adafruit_ILI9341 tft(TFT_CS, TFT_DC);           // your own driver, set up as usual
+//      multi.add(tft);                                 // that is all
+//
+//  The TFT is not a transport: ESP32PhoneDisplay makes every drawing call on it too, as a plain
+//  Adafruit_GFX call, in the same order as it sends the frame to the phones.  Nothing is encoded,
+//  decoded, mapped or buffered for it.  Rules:
+//    * set the TFT up yourself (tft.begin(), tft.setRotation(...)) and pass its size to
+//      display.begin(w, h); a size mismatch is reported once on Serial
+//    * the TFT is always there: onDisplayAvailable(false) never fires while it is attached, and
+//      onDisplayAvailable(true) fires once at start so the sketch paints it
+//    * only one TFT can be attached; it is in addition to the 4 remote entries
+//    * a real touch panel: multi.setLocalTouch(reader) (see below), no other call needed
+//    * calls are made from the sketch task and take as long as the TFT needs, so a slow TFT slows
+//      the sketch exactly as it would without any phone
+//
 //  Flow control (stage 1 of MultiDisplayPlan.md)
 //    Throttle to the slowest display: send() waits while any entry's buffer is
 //    full, exactly as it does today with one display.  Small draws fit in the
@@ -97,6 +114,33 @@ public:
         return true;
     }
 
+    // Attach a real display (see header).  Returns false if one is attached already.
+    bool add(Adafruit_GFX &tft)
+    {
+        if (_local) return false;
+        _local = &tft;
+        _e[LOCAL].t         = nullptr;
+        _e[LOCAL].connected = true;
+        _e[LOCAL].available = true;
+        return true;
+    }
+
+    // Real touch panel on the attached display.  The reader returns true while the panel is
+    // touched and sets x, y in the TFT's CURRENT pixels (the same space as the drawing calls).
+    // It is polled whenever the sketch calls RemoteTouchScreen::getPoint()/touched()/available(),
+    // so the sketch needs no extra call, and its events follow the same input-owner rule as the
+    // phones (the TFT is "display TFT").  Moves are reported at most every moveIntervalMs.
+    void setLocalTouch(std::function<bool(int16_t &x, int16_t &y)> reader, uint16_t moveIntervalMs = 30)
+    {
+        _localTouch = reader;
+        _localMoveMs = moveIntervalMs;
+    }
+
+    // A physical button on the TFT board, as if a toolbar button was pressed (BC_CMD_KEY1/KEY2).
+    void localKey(uint8_t key) { if (_local) entryKey(LOCAL, key); }
+
+    bool hasLocalDisplay() const { return _local != nullptr; }
+
     // ── Settings ──────────────────────────────────────────────────────────────
     // An entry that accepts no bytes for this long is disconnected.
     void     setStallTimeoutMs(uint32_t ms) { _stallMs = ms; }
@@ -166,6 +210,7 @@ public:
 
     void send(const uint8_t *data, uint16_t len) override
     {
+        announceLocal();
         if (!data || len == 0) return;
         if (len > GFX_MAX_FRAME_BYTES) {
             Serial.printf("[Multi] send(): %u byte frame exceeds the %u byte limit -- dropped\n",
@@ -181,8 +226,33 @@ public:
         }
     }
 
+    Adafruit_GFX *localDisplay() override { return _local; }
+
+    // Poll the real touch panel (sketch task).  Called from RemoteTouchScreen.
+    void pollInput() override
+    {
+        announceLocal();
+        if (!_localTouch || !_local) return;
+        int16_t x = 0, y = 0;
+        bool down = _localTouch(x, y);
+        uint32_t now = millis();
+        if (down) {
+            if (!_lDown) {
+                _lDown = true; _lx = x; _ly = y; _lMs = now;
+                entryTouch(LOCAL, BC_CMD_TOUCH_DOWN, x, y, BC_TOUCH_Z_CONTACT);
+            } else if ((x != _lx || y != _ly) && (now - _lMs) >= _localMoveMs) {
+                _lx = x; _ly = y; _lMs = now;
+                entryTouch(LOCAL, BC_CMD_TOUCH_MOVE, x, y, BC_TOUCH_Z_CONTACT);
+            }
+        } else if (_lDown) {
+            _lDown = false;
+            entryTouch(LOCAL, BC_CMD_TOUCH_UP, _lx, _ly, BC_TOUCH_Z_NONE);
+        }
+    }
+
     void flush() override
     {
+        announceLocal();
         sendQueries();
         for (uint8_t i = 0; i < _n; i++) if (_e[i].t->canSend()) _e[i].t->flush();
     }
@@ -215,6 +285,21 @@ private:
         volatile uint16_t  level     = GFX_PROTOCOL_1_0;
         volatile uint32_t  caps      = GFX_CAPS_UNKNOWN;
     };
+
+    // The attached TFT is available from the start: tell the sketch once (from the sketch task,
+    // so its repaint flag is set after it has installed its callbacks) so it paints the TFT.
+    void announceLocal()
+    {
+        if (_local && !_localAnnounced && _onAvailable) {
+            _localAnnounced = true;
+            _onAvailable(true);
+        }
+    }
+
+    static void nameOf(uint8_t i, char *out, size_t n)
+    {
+        if (i == LOCAL) snprintf(out, n, "TFT"); else snprintf(out, n, "%u", (unsigned)i);
+    }
 
     // Send the version query to entries that just became available.  Sketch task only.
     void sendQueries()
@@ -290,7 +375,7 @@ private:
             for (uint8_t k = 0; k < _n; k++) if (_e[k].connected) lastGone = false;
         }
         releaseOwner(i);
-        if (wasAvailable && availableCount() == 0 && _onAvailable) _onAvailable(false);
+        if (wasAvailable && availableCount() == 0 && !_local && _onAvailable) _onAvailable(false);
         if (lastGone && _onDisconnected) _onDisconnected();
     }
 
@@ -309,6 +394,7 @@ private:
                 _e[i].known = false;
                 fire = was;
                 for (uint8_t k = 0; k < _n; k++) if (_e[k].available) fire = false;  // others remain
+                if (_local) fire = false;                                           // the TFT is always there
             }
         }
         if (fire && _onAvailable) _onAvailable(on);
@@ -348,7 +434,7 @@ private:
                 else if (cmd == BC_CMD_TOUCH_UP)                          { _fingerDown = false; }
             }
         }
-        if (takeover) Serial.printf("[Multi] input: display %u took over\n", (unsigned)i);
+        if (takeover) { char nm[8]; nameOf(i, nm, sizeof nm); Serial.printf("[Multi] input: display %s took over\n", nm); }
         return true;
     }
 
@@ -378,7 +464,7 @@ private:
             synth = _fingerDown;
             _owner = -1; _fingerDown = false;
         }
-        Serial.printf("[Multi] input: display %u left, input is free\n", (unsigned)i);
+        { char nm[8]; nameOf(i, nm, sizeof nm); Serial.printf("[Multi] input: display %s left, input is free\n", nm); }
         if (synth && _onTouch) _onTouch(BC_CMD_TOUCH_UP, _lastX, _lastY, BC_TOUCH_Z_NONE);
     }
 
@@ -394,8 +480,16 @@ private:
         if (_onRedraw) _onRedraw();
     }
 
-    Entry    _e[MAX_ENTRIES];
+    static constexpr uint8_t LOCAL = MAX_ENTRIES;       // slot of the attached real display
+    Entry    _e[MAX_ENTRIES + 1];
     uint8_t  _n = 0;
+    Adafruit_GFX *_local = nullptr;
+    std::function<bool(int16_t &, int16_t &)> _localTouch;
+    uint16_t _localMoveMs = 30;
+    bool     _lDown = false;
+    int16_t  _lx = 0, _ly = 0;
+    uint32_t _lMs = 0;
+    bool     _localAnnounced = false;
     std::mutex _m;
 
     uint32_t _inputIdleMs = 5000;

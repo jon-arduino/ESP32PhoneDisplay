@@ -4,6 +4,8 @@
 #include <functional>
 #include "Protocol.h"
 
+class Adafruit_GFX;   // a real display (TFT) attached next to the remote displays, see localDisplay()
+
 // -----------------------------------------------------------------------------
 //  GraphicsTransport — abstract base class for all display transports
 //
@@ -92,4 +94,14 @@ public:
     // through the normal disconnect path, and the client may reconnect).
     // Used to cut a display that has stopped draining.  No-op by default.
     virtual void disconnectClient() {}
+
+    // ── A real display next to the remote ones (optional) ─────────────────────
+    // A transport that has a real Adafruit_GFX display attached (MultiTransport::add(tft))
+    // returns it here.  ESP32PhoneDisplay then makes every drawing call on it too, as plain
+    // Adafruit_GFX calls: nothing is encoded, decoded or buffered for it.
+    virtual Adafruit_GFX *localDisplay() { return nullptr; }
+
+    // Called by RemoteTouchScreen from the sketch task whenever the sketch looks at touch, so a
+    // real touch panel can be polled without any extra call in the sketch.  No-op by default.
+    virtual void pollInput() {}
 };
