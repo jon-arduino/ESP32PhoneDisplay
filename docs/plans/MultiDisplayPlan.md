@@ -14,7 +14,7 @@ Branches `multi-stage1` (ESP32PhoneDisplay, PR #8) and `multi-hooks` (ESP32WebDi
 | 3 Joins, leaves, repaint | **verified on a board 2026-12-12** (ESP32RemoteTFT hardware, all four displays up): forced drops of BLE, WiFi phone and browser (`b`, `f`, `w`, and the 6 s hold-offs) each reconnect and repaint (647 dots in about 340 ms) while the others carry on; no stall drops, no resync lines; input owner released when its display leaves. Not yet run: walking out of range, a long run for heap |
 | 4 Input owner (5 s rule, ignore non-owner input) | built 2026-12-11; host-tested; **works on a board** (2026-12-11: TFT, BLE phone, WiFi phone and browser; takeover after 5 s) |
 | 5 Real TFT (`multi.add(tft)`) | built 2026-12-11; host-tested against the real Adafruit_GFX; **works on a board** (2026-12-11, ESP32RemoteTFT hardware, `Web_Multi4_TftTouchPaint3`: WiFi phone, BLE phone, browser and the TFT stay in sync while drawing) |
-| 6 Docs, retire DualTransport | not started |
+| 6 Docs, example, retire DualTransport | built 2026-12-12: `Multi_TftTouchPaint3` (core), `DualTransport` marked deprecated (still works), README / `docs/transport.md` / CHANGELOG, versions set to 1.2.0 (web requires core >= 1.2). Not yet built on a board: `Multi_TftTouchPaint3` |
 | Replaced-viewer rule (web): close code 4001, page stops reconnecting and says "Another browser took over the display - refresh to get it back" | built 2026-12-10; **works on a board** (2026-12-12: the old tab shows the message; refreshing takes the display back). A first "Take it back" button did not work (overlay ignored clicks) and was removed |
 
 Found while testing on hardware (all fixed on the branches):
@@ -27,7 +27,7 @@ Open:
 - Test: three displays together (`Web_Multi3_TouchPaint3`) with drops (`b`, `f`, `w`), and the 4001 take-over with two browsers.
 - Try the input owner on a board (Serial `i` shows the owner), then stage 3 tests, then `TftSink`.
 - Two WiFi phones, or two browsers: newest wins; web now stops the tug of war, the iPhone app over WiFi still reconnects automatically.
-- 1.1.1 patch decision; merge the two PRs after testing; bump versions and `depends` at release.
+- 1.1.1 patch: decided against (2026-12-12): 1.2 replaces it. Merge the two PRs after the last tests, then tag v1.2.0 on both (versions and `depends` are already set).
 - Link protocol 1.1 (acks, replay, resume) is the next sprint: `ProtocolV1_1Plan.md`.
 
 ## 1. Goal
