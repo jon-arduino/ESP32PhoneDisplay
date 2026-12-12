@@ -1,5 +1,7 @@
 // DualTransport_TouchPaint — finger painting over BLE or WiFi
 //
+// DEPRECATED: DualTransport is replaced by MultiTransport (see Multi_TouchPaint3).  Kept as is.
+//
 // The iPhone app connects via whichever transport it chooses — BLE or WiFi.
 // Switching transport is seamless: disconnect from one, connect via the other.
 // The active transport name is shown in the header so you can see it switch.

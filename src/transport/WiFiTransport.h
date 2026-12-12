@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GfxRadio.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <AsyncTCP.h>
@@ -112,13 +113,14 @@ public:
     void setDeviceName(const char* name) { _deviceName = name; }
 
     // ── Callbacks ─────────────────────────────────────────────────────────────
-    void onConnected   (std::function<void()> cb)         { _onConnected    = cb; }
-    void onDisconnected(std::function<void()> cb)         { _onDisconnected = cb; }
+    void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
+    void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }
     void onFirstPong   (std::function<void()> cb)         { _ping.onFirstPong(cb); }
     void onRtt         (std::function<void(uint32_t)> cb) { _ping.onRtt(cb); }
-    void onKey          (std::function<void(uint8_t)> cb)  { _bc.onKey(cb);           }
-    void onRedrawRequest(std::function<void()> cb)        { _bc.onRedrawRequest(cb); }
-    void onDisplayAvailable(std::function<void(bool)> cb)   { _bc.onDisplayAvailable(cb); }
+    void onKey          (std::function<void(uint8_t)> cb) override { _bc.onKey(cb); }
+    void onRedrawRequest(std::function<void()> cb) override { _bc.onRedrawRequest(cb); }
+    void onDisplayAvailable(std::function<void(bool)> cb) override { _bc.onDisplayAvailable(cb); }
+    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _bc.onVersion(cb); }
 
     // ── SoftAP switch ─────────────────────────────────────────────────────────
     void switchToSoftAP();
@@ -133,6 +135,11 @@ public:
     //                  re-bind the port while the old connection lingers in
     //                  TIME_WAIT, which would leave the ESP deaf until reboot.)
     void dropLink(uint32_t holdOffMs = 0);
+
+    // MultiTransport hooks: free room in the TX buffer (never blocks for long),
+    // and closing the current client so the phone reconnects.
+    size_t txSpace() const override;
+    void   disconnectClient() override { dropClient("disconnectClient"); }
 
 private:
     // ── Credentials ───────────────────────────────────────────────────────────
@@ -152,6 +159,12 @@ private:
     {
         if (!WiFi.isConnected()) return;   // STA only; applied again on (re)connect
         bool sleep = _powerSave && (!_client || _sleepWhileConnected);
+        if (!sleep && gfxBluetoothActive()) {
+            // WiFi and BLE share the radio: ESP-IDF aborts if modem sleep is off while BLE is on.
+            static bool told = false;
+            if (!told) { told = true; Serial.println("[WiFi] BLE is active: keeping WiFi modem sleep on (required by ESP-IDF)"); }
+            sleep = true;
+        }
         WiFi.setSleep(sleep);
     }
 
@@ -170,6 +183,8 @@ private:
     static_assert(TX_BUF_RESERVE >= GFX_MAX_FRAME_BYTES, "a maximum-size frame must fit the WiFi buffer");
 
     std::vector<uint8_t> _txBuf;
+
+    volatile size_t      _flushSent = 0;   // bytes of _txBuf already pushed to TCP by the flush in progress
     uint32_t             _lastSendMs  = 0;  // last send() call time
     uint32_t             _lastFlushMs = 0;  // last flush time (auto-flush reference)
     SemaphoreHandle_t    _writeMutex = nullptr;

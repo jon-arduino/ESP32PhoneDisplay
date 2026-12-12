@@ -137,6 +137,14 @@ public:
     void cp437(bool enable = true);
     void setFont(const GFXfont *font);
 
+    // What the connected display(s) declared (needs MultiTransport; see GFX_CAP_* in
+    // Protocol.h).  protocolLevel() is major<<8|minor (0x0100 = 1.0).  displayCaps() is
+    // GFX_CAPS_UNKNOWN (all bits set) until a display answers.  Commands a display says it
+    // cannot show are skipped with a one-time warning.
+    uint16_t protocolLevel() const;
+    uint32_t displayCaps() const;
+    bool     supports(uint32_t cap) const { return (displayCaps() & cap) == cap; }
+
     // Print interface — called by print()/println()
     size_t write(uint8_t c) override;
 

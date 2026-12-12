@@ -102,6 +102,15 @@ void BackChannelParser::dispatch(uint8_t cmd, const uint8_t *payload, size_t pay
             }
             break;
 
+        case BC_CMD_VERSION:
+            if (payload && payloadLen >= BC_VERSION_PAYLOAD_LEN) {
+                uint32_t caps = (uint32_t)payload[4] | ((uint32_t)payload[5] << 8) |
+                                ((uint32_t)payload[6] << 16) | ((uint32_t)payload[7] << 24);
+                _stats.versionReplies++;
+                if (_versionCallback) _versionCallback(payload[0], payload[1], caps);
+            }
+            break;
+
         default:
             _stats.unknownCmds++;
             break;

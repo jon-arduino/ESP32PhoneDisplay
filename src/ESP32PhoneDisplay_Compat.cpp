@@ -75,6 +75,7 @@ void ESP32PhoneDisplay_Compat::drawPixel(int16_t x, int16_t y, uint16_t color)
 {
     GfxDrawPixelPayload p{x, y, color};
     sendCommand(GFX_CMD_DRAW_PIXEL, &p, sizeof(p));
+    if (Adafruit_GFX *g = _transport.localDisplay()) g->drawPixel(x, y, color);
 }
 
 void ESP32PhoneDisplay_Compat::drawFastHLine(int16_t x, int16_t y,
@@ -82,6 +83,7 @@ void ESP32PhoneDisplay_Compat::drawFastHLine(int16_t x, int16_t y,
 {
     GfxFastLinePayload p{x, y, w, color};
     sendCommand(GFX_CMD_DRAW_FAST_HLINE, &p, sizeof(p));
+    if (Adafruit_GFX *g = _transport.localDisplay()) g->drawFastHLine(x, y, w, color);
 }
 
 void ESP32PhoneDisplay_Compat::drawFastVLine(int16_t x, int16_t y,
@@ -89,6 +91,7 @@ void ESP32PhoneDisplay_Compat::drawFastVLine(int16_t x, int16_t y,
 {
     GfxFastLinePayload p{x, y, h, color};
     sendCommand(GFX_CMD_DRAW_FAST_VLINE, &p, sizeof(p));
+    if (Adafruit_GFX *g = _transport.localDisplay()) g->drawFastVLine(x, y, h, color);
 }
 
 void ESP32PhoneDisplay_Compat::fillRect(int16_t x, int16_t y,
@@ -96,12 +99,14 @@ void ESP32PhoneDisplay_Compat::fillRect(int16_t x, int16_t y,
 {
     GfxRectPayload p{x, y, w, h, color};
     sendCommand(GFX_CMD_FILL_RECT, &p, sizeof(p));
+    if (Adafruit_GFX *g = _transport.localDisplay()) g->fillRect(x, y, w, h, color);
 }
 
 void ESP32PhoneDisplay_Compat::fillScreen(uint16_t color)
 {
     GfxClearPayload p{color};
     sendCommand(GFX_CMD_FILL_SCREEN, &p, sizeof(p));
+    if (Adafruit_GFX *g = _transport.localDisplay()) g->fillScreen(color);
 }
 
 void ESP32PhoneDisplay_Compat::sendCommand(uint8_t cmd,

@@ -48,6 +48,7 @@ Colors are **RGB565** uint16 little-endian.
 | 0x03 | FLUSH           | none                           | Explicit frame boundary (see below) |
 | 0x05 | SET_ROTATION    | r(1)                           | 0-3, same as Adafruit_GFX     |
 | 0x06 | INVERT_DISPLAY  | invert(1)                      | 0=normal, 1=inverted           |
+| 0x0B | VERSION_QUERY   | none                           | Asks the display for its link protocol and features (see below) |
 
 ### FLUSH behavior
 
@@ -154,6 +155,12 @@ iPhone sends nothing until it receives TOUCH_BEGIN.
 |------|------|---------|--------------------------|
 | 0xF1 | PONG | none    | Reply to GFX PING (WiFi) |
 
+### Version reply
+
+| Cmd  | Name    | Payload | Notes |
+|------|---------|---------|-------|
+| 0xE3 | VERSION | major(1) minor(1) reserved(2, zero) caps(4, little-endian) | Answer to VERSION_QUERY |
+
 ### Key commands
 
 | Cmd  | Name | Payload | Notes           |
@@ -181,6 +188,25 @@ Sent by the iPhone when touch is active (after TOUCH_BEGIN received).
   (typically 10–100).
 
 ---
+
+## Link protocol level and capabilities
+
+**Link protocol 1.0** is the protocol described in this document. Version 1.1 (acked stream, replay and resume) is planned and not yet defined.
+
+When a display becomes available, `MultiTransport` sends `VERSION_QUERY` (0x0B) to it, before the sketch's repaint. The display answers `VERSION` (0xE3) with its protocol major.minor and a 32-bit capability set:
+
+| Bit | Constant | Meaning |
+|-----|----------|---------|
+| 0 | `GFX_CAP_BITMAP_1BIT` | 1-bit bitmaps (0x40-0x42) |
+| 1 | `GFX_CAP_BITMAP_RGB`  | RGB565, masked and gray bitmaps (0x43-0x45) |
+| 2 | `GFX_CAP_TOUCH`       | touch |
+| 3 | `GFX_CAP_KEYS`        | toolbar buttons / keys |
+| 4 | `GFX_CAP_TITLE`       | title |
+| 5 | `GFX_CAP_FONTS`       | custom GFX fonts (not supported yet) |
+| 6 | `GFX_CAP_UTF8`        | UTF-8 text (not supported yet) |
+| 7 | `GFX_CAP_ACKED_STREAM`| link protocol 1.1 acked stream and resume |
+
+Unused bits are zero, and receivers ignore bits they do not know. A display that does not answer is a 1.0 device with unknown features: nothing is restricted and frames are sent as before. Displays must ignore commands they do not know, so the query is harmless to older apps and pages. With several displays, `MultiTransport::caps()` is the set every answering display has, and `protocolLevel()` is the lowest level. `ESP32PhoneDisplay` skips commands a display set has declared it cannot show (one warning per feature). Today that covers bitmaps, `setFont`, title, buttons and touch control.
 
 ## Coordinate system
 

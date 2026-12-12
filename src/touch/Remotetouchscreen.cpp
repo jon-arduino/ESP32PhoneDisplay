@@ -62,6 +62,7 @@ void RemoteTouchScreen::setDelay(uint16_t interval_ms)
 // Standard UI/game pattern — no path history needed.
 TSPoint RemoteTouchScreen::getPoint()
 {
+    _transport.pollInput();   // real touch panel on an attached TFT (no-op otherwise)
     portENTER_CRITICAL(&_mux);
     TSPoint p = _current;
     clearQueue();   // discard path history — caller wants current state only
@@ -71,6 +72,7 @@ TSPoint RemoteTouchScreen::getPoint()
 
 bool RemoteTouchScreen::touched() const
 {
+    _transport.pollInput();
     return _current.z > MINPRESSURE;
 }
 
@@ -78,6 +80,7 @@ bool RemoteTouchScreen::touched() const
 
 uint8_t RemoteTouchScreen::available() const
 {
+    _transport.pollInput();
     portENTER_CRITICAL(const_cast<portMUX_TYPE*>(&_mux));
     uint8_t count = (_qHead - _qTail) % QUEUE_SIZE;
     portEXIT_CRITICAL(const_cast<portMUX_TYPE*>(&_mux));

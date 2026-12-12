@@ -32,8 +32,42 @@ static bool frameTooBig(uint8_t cmd, uint32_t total)
     return true;
 }
 
+// Capability a command needs from the display (0 = always allowed).  Only displays that
+// ANSWERED the version query can refuse a command: until then, and on plain single
+// transports, caps() is "unknown = everything allowed" and nothing changes.
+static uint32_t capForCmd(uint8_t cmd)
+{
+    if (cmd >= GFX_CMD_DRAW_BITMAP     && cmd <= GFX_CMD_DRAW_BITMAP_FG)  return GFX_CAP_BITMAP_1BIT;
+    if (cmd >= GFX_CMD_DRAW_RGB_BITMAP && cmd <= GFX_CMD_DRAW_GRAY_BITMAP) return GFX_CAP_BITMAP_RGB;
+    switch (cmd) {
+        case GFX_CMD_SET_FONT:                                         return GFX_CAP_FONTS;
+        case GFX_CMD_SET_TITLE:                                        return GFX_CAP_TITLE;
+        case GFX_CMD_CLEAR_BUTTONS: case GFX_CMD_ADD_BUTTON:           return GFX_CAP_KEYS;
+        case GFX_CMD_TOUCH_BEGIN: case GFX_CMD_TOUCH_END: case GFX_CMD_TOUCH_DELAY: return GFX_CAP_TOUCH;
+        default:                                                       return 0;
+    }
+}
+
+// True (and a one-time warning per feature) when the display set cannot show this command.
+static bool unsupported(uint8_t cmd, const GraphicsTransport &t)
+{
+    uint32_t need = capForCmd(cmd);
+    if (!need || (t.caps() & need)) return false;
+    static uint32_t warned = 0;
+    if (!(warned & need)) {
+        warned |= need;
+        Serial.printf("[GFX] cmd 0x%02X skipped: the connected display does not support it (feature 0x%02X)\n",
+                      cmd, (unsigned)need);
+    }
+    return true;
+}
+
+uint16_t ESP32PhoneDisplay::protocolLevel() const { return _transport.protocolLevel(); }
+uint32_t ESP32PhoneDisplay::displayCaps()   const { return _transport.caps(); }
+
 void ESP32PhoneDisplay::sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen)
 {
+    if (unsupported(cmd, _transport)) return;
     if (frameTooBig(cmd, 4u + payloadLen)) return;
     const uint16_t len   = static_cast<uint16_t>(1 + payloadLen);
     const uint16_t total = static_cast<uint16_t>(3 + 1 + payloadLen);
@@ -76,6 +110,7 @@ void ESP32PhoneDisplay::sendCommandWithTails(uint8_t cmd,
 {
     const uint32_t payloadLen = (uint32_t)fixedLen + l1 + l2;
     const uint32_t total      = 4 + payloadLen;               // magic + len(2) + cmd + payload
+    if (unsupported(cmd, _transport)) return;
     if (frameTooBig(cmd, total)) return;                      // also guarantees it fits the 16-bit length field
 
     uint8_t *buf = (uint8_t *)malloc(total);
@@ -91,6 +126,10 @@ void ESP32PhoneDisplay::sendCommandWithTails(uint8_t cmd,
     free(buf);
 }
 
+// A real display attached to the transport (MultiTransport::add(tft)) gets every drawing call
+// as a plain Adafruit_GFX call, in addition to the frame sent to the phones.
+#define LOCAL_GFX(call) do { if (Adafruit_GFX *g_ = _transport.localDisplay()) g_->call; } while (0)
+
 // Longest title sent to the display (characters).
 #define GFX_MAX_TITLE_CHARS 128
 
@@ -102,6 +141,11 @@ void ESP32PhoneDisplay::begin(uint16_t w, uint16_t h)
     sendCommand(GFX_CMD_FLUSH, nullptr, 0);   // ensure BEGIN processed before subsequent commands
     _transport.flush();                        // wake drain task immediately
     _baseW = w; _baseH = h; _rotation = 0;
+    if (Adafruit_GFX *g = _transport.localDisplay()) {
+        if (g->width() != (int16_t)w || g->height() != (int16_t)h)
+            Serial.printf("[GFX] begin(%u, %u) but the attached TFT is %d x %d: set its rotation, or pass its size\n",
+                          (unsigned)w, (unsigned)h, (int)g->width(), (int)g->height());
+    }
 }
 
 void ESP32PhoneDisplay::flush()
@@ -157,18 +201,21 @@ void ESP32PhoneDisplay::setRotation(uint8_t r)
     r &= 3; _rotation = r;
     GfxSetRotationPayload p{r};
     sendCommand(GFX_CMD_SET_ROTATION, &p, sizeof(p));
+    LOCAL_GFX(setRotation(r));
 }
 
 void ESP32PhoneDisplay::invertDisplay(bool i)
 {
     GfxInvertDisplayPayload p{static_cast<uint8_t>(i ? 1 : 0)};
     sendCommand(GFX_CMD_INVERT_DISPLAY, &p, sizeof(p));
+    LOCAL_GFX(invertDisplay(i));
 }
 
 void ESP32PhoneDisplay::fillScreen(Color color)
 {
     GfxClearPayload p{color};
     sendCommand(GFX_CMD_FILL_SCREEN, &p, sizeof(p));
+    LOCAL_GFX(fillScreen(color));
 }
 
 uint16_t ESP32PhoneDisplay::width()  const { return (_rotation & 1) ? _baseH : _baseW; }
@@ -179,24 +226,28 @@ void ESP32PhoneDisplay::drawPixel(int16_t x, int16_t y, Color color)
 {
     GfxDrawPixelPayload p{x, y, color};
     sendCommand(GFX_CMD_DRAW_PIXEL, &p, sizeof(p));
+    LOCAL_GFX(drawPixel(x, y, color));
 }
 
 void ESP32PhoneDisplay::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, Color color)
 {
     GfxDrawLinePayload p{x0, y0, x1, y1, color};
     sendCommand(GFX_CMD_DRAW_LINE, &p, sizeof(p));
+    LOCAL_GFX(drawLine(x0, y0, x1, y1, color));
 }
 
 void ESP32PhoneDisplay::drawFastHLine(int16_t x, int16_t y, int16_t w, Color color)
 {
     GfxFastLinePayload p{x, y, w, color};
     sendCommand(GFX_CMD_DRAW_FAST_HLINE, &p, sizeof(p));
+    LOCAL_GFX(drawFastHLine(x, y, w, color));
 }
 
 void ESP32PhoneDisplay::drawFastVLine(int16_t x, int16_t y, int16_t h, Color color)
 {
     GfxFastLinePayload p{x, y, h, color};
     sendCommand(GFX_CMD_DRAW_FAST_VLINE, &p, sizeof(p));
+    LOCAL_GFX(drawFastVLine(x, y, h, color));
 }
 
 // Rectangles
@@ -204,24 +255,28 @@ void ESP32PhoneDisplay::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, Col
 {
     GfxRectPayload p{x, y, w, h, color};
     sendCommand(GFX_CMD_DRAW_RECT, &p, sizeof(p));
+    LOCAL_GFX(drawRect(x, y, w, h, color));
 }
 
 void ESP32PhoneDisplay::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, Color color)
 {
     GfxRectPayload p{x, y, w, h, color};
     sendCommand(GFX_CMD_FILL_RECT, &p, sizeof(p));
+    LOCAL_GFX(fillRect(x, y, w, h, color));
 }
 
 void ESP32PhoneDisplay::drawRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, Color color)
 {
     GfxRoundRectPayload p{x, y, w, h, r, color};
     sendCommand(GFX_CMD_DRAW_ROUNDRECT, &p, sizeof(p));
+    LOCAL_GFX(drawRoundRect(x, y, w, h, r, color));
 }
 
 void ESP32PhoneDisplay::fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, Color color)
 {
     GfxRoundRectPayload p{x, y, w, h, r, color};
     sendCommand(GFX_CMD_FILL_ROUNDRECT, &p, sizeof(p));
+    LOCAL_GFX(fillRoundRect(x, y, w, h, r, color));
 }
 
 // Circles & Triangles
@@ -229,12 +284,14 @@ void ESP32PhoneDisplay::drawCircle(int16_t x, int16_t y, int16_t r, Color color)
 {
     GfxCirclePayload p{x, y, r, color};
     sendCommand(GFX_CMD_DRAW_CIRCLE, &p, sizeof(p));
+    LOCAL_GFX(drawCircle(x, y, r, color));
 }
 
 void ESP32PhoneDisplay::fillCircle(int16_t x, int16_t y, int16_t r, Color color)
 {
     GfxCirclePayload p{x, y, r, color};
     sendCommand(GFX_CMD_FILL_CIRCLE, &p, sizeof(p));
+    LOCAL_GFX(fillCircle(x, y, r, color));
 }
 
 void ESP32PhoneDisplay::drawTriangle(int16_t x0, int16_t y0,
@@ -243,6 +300,7 @@ void ESP32PhoneDisplay::drawTriangle(int16_t x0, int16_t y0,
 {
     GfxTrianglePayload p{x0, y0, x1, y1, x2, y2, color};
     sendCommand(GFX_CMD_DRAW_TRIANGLE, &p, sizeof(p));
+    LOCAL_GFX(drawTriangle(x0, y0, x1, y1, x2, y2, color));
 }
 
 void ESP32PhoneDisplay::fillTriangle(int16_t x0, int16_t y0,
@@ -251,6 +309,7 @@ void ESP32PhoneDisplay::fillTriangle(int16_t x0, int16_t y0,
 {
     GfxTrianglePayload p{x0, y0, x1, y1, x2, y2, color};
     sendCommand(GFX_CMD_FILL_TRIANGLE, &p, sizeof(p));
+    LOCAL_GFX(fillTriangle(x0, y0, x1, y1, x2, y2, color));
 }
 
 // Bitmaps
@@ -272,6 +331,7 @@ void ESP32PhoneDisplay::drawBitmap(int16_t x, int16_t y,
                                    int16_t w, int16_t h, Color color)
 {
     if (!bitmap || w <= 0 || h <= 0) return;
+    LOCAL_GFX(drawBitmap(x, y, bitmap, w, h, color));
     const int bw = (w + 7) / 8, rows = stripRows(bw);
     for (int j = 0; j < h; j += rows) {
         const int n = (h - j < rows) ? (h - j) : rows;
@@ -292,6 +352,7 @@ void ESP32PhoneDisplay::drawBitmap(int16_t x, int16_t y,
                                    int16_t w, int16_t h, Color fg, Color bg)
 {
     if (!bitmap || w <= 0 || h <= 0) return;
+    LOCAL_GFX(drawBitmap(x, y, bitmap, w, h, fg, bg));
     const int bw = (w + 7) / 8, rows = stripRows(bw);     // rows are padded to whole bytes, like Adafruit_GFX
     for (int j = 0; j < h; j += rows) {
         const int n = (h - j < rows) ? (h - j) : rows;
@@ -305,6 +366,7 @@ void ESP32PhoneDisplay::drawXBitmap(int16_t x, int16_t y,
                                     int16_t w, int16_t h, Color color)
 {
     if (!bitmap || w <= 0 || h <= 0) return;
+    LOCAL_GFX(drawXBitmap(x, y, bitmap, w, h, color));
     const int bw = (w + 7) / 8, rows = stripRows(bw);
     uint8_t *tmp = (uint8_t *)malloc((size_t)bw * rows);
     if (!tmp) return;
@@ -325,6 +387,7 @@ void ESP32PhoneDisplay::drawRGBBitmap(int16_t x, int16_t y,
                                       const uint16_t *bitmap, int16_t w, int16_t h)
 {
     if (!bitmap || w <= 0 || h <= 0 || 2 * (int32_t)w + 9 > 65535) return;
+    LOCAL_GFX(drawRGBBitmap(x, y, const_cast<uint16_t *>(bitmap), w, h));
     const int rows = stripRows(2 * w);
     for (int j = 0; j < h; j += rows) {
         const int n = (h - j < rows) ? (h - j) : rows;
@@ -342,6 +405,7 @@ void ESP32PhoneDisplay::drawRGBBitmap(int16_t x, int16_t y,
     if (!bitmap || w <= 0 || h <= 0) return;
     const int bw = (w + 7) / 8;
     if (bw + 2 * (int32_t)w + 9 > 65535) return;
+    LOCAL_GFX(drawRGBBitmap(x, y, const_cast<uint16_t *>(bitmap), const_cast<uint8_t *>(mask), w, h));
     const int rows = stripRows(bw + 2 * w);
     for (int j = 0; j < h; j += rows) {
         const int n = (h - j < rows) ? (h - j) : rows;
@@ -356,6 +420,7 @@ void ESP32PhoneDisplay::drawGrayscaleBitmap(int16_t x, int16_t y,
                                             const uint8_t *bitmap, int16_t w, int16_t h)
 {
     if (!bitmap || w <= 0 || h <= 0 || (int32_t)w + 9 > 65535) return;
+    LOCAL_GFX(drawGrayscaleBitmap(x, y, bitmap, w, h));
     const int rows = stripRows(w);
     for (int j = 0; j < h; j += rows) {
         const int n = (h - j < rows) ? (h - j) : rows;
@@ -370,6 +435,7 @@ void ESP32PhoneDisplay::setCursor(int16_t x, int16_t y)
     _cursorX = x; _cursorY = y;
     GfxSetCursorPayload p{x, y};
     sendCommand(GFX_CMD_SET_CURSOR, &p, sizeof(p));
+    LOCAL_GFX(setCursor(x, y));
 }
 
 void ESP32PhoneDisplay::setTextColor(Color color)
@@ -377,6 +443,7 @@ void ESP32PhoneDisplay::setTextColor(Color color)
     _textColor = color;
     GfxSetTextColorPayload p{color};
     sendCommand(GFX_CMD_SET_TEXT_COLOR, &p, sizeof(p));
+    LOCAL_GFX(setTextColor(color));
 }
 
 void ESP32PhoneDisplay::setTextColor(Color fg, Color bg)
@@ -384,6 +451,7 @@ void ESP32PhoneDisplay::setTextColor(Color fg, Color bg)
     _textColor = fg; _textBgColor = bg;
     GfxSetTextColorBgPayload p{fg, bg};
     sendCommand(GFX_CMD_SET_TEXT_COLOR_BG, &p, sizeof(p));
+    LOCAL_GFX(setTextColor(fg, bg));
 }
 
 void ESP32PhoneDisplay::setTextSize(uint8_t size)
@@ -391,6 +459,7 @@ void ESP32PhoneDisplay::setTextSize(uint8_t size)
     _textSize = size;
     GfxSetTextSizePayload p{size};
     sendCommand(GFX_CMD_SET_TEXT_SIZE, &p, sizeof(p));
+    LOCAL_GFX(setTextSize(size));
 }
 
 void ESP32PhoneDisplay::setTextWrap(bool wrap)
@@ -398,6 +467,7 @@ void ESP32PhoneDisplay::setTextWrap(bool wrap)
     _wrap = wrap;
     GfxSetTextWrapPayload p{static_cast<uint8_t>(wrap ? 1 : 0)};
     sendCommand(GFX_CMD_SET_TEXT_WRAP, &p, sizeof(p));
+    LOCAL_GFX(setTextWrap(wrap));
 }
 
 void ESP32PhoneDisplay::cp437(bool enable)
@@ -405,6 +475,7 @@ void ESP32PhoneDisplay::cp437(bool enable)
     _cp437 = enable;
     GfxCp437Payload p{static_cast<uint8_t>(enable ? 1 : 0)};
     sendCommand(GFX_CMD_CP437, &p, sizeof(p));
+    LOCAL_GFX(cp437(enable));
 }
 
 void ESP32PhoneDisplay::setFont(const GFXfont *font)
@@ -413,6 +484,7 @@ void ESP32PhoneDisplay::setFont(const GFXfont *font)
     uint16_t id = font ? 1 : 0;
     GfxSetFontPayload p{id};
     sendCommand(GFX_CMD_SET_FONT, &p, sizeof(p));
+    LOCAL_GFX(setFont(font));
 }
 
 void ESP32PhoneDisplay::clearButtons()
@@ -424,6 +496,7 @@ size_t ESP32PhoneDisplay::write(uint8_t c)
 {
     GfxWriteCharPayload p{c};
     sendCommand(GFX_CMD_WRITE_CHAR, &p, sizeof(p));
+    LOCAL_GFX(write(c));
     return 1;
 }
 

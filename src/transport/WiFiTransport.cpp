@@ -116,6 +116,22 @@ bool WiFiTransport::canSend() const
     return _client != nullptr && _client->connected();
 }
 
+// Free room for MultiTransport.  Lock-free on purpose: flushLocked() holds _writeMutex for the
+// whole time it pushes the buffer into TCP (seconds on a slow link), and during that time the
+// buffer is only emptied at the very end.  So the room is counted as if the bytes already
+// handed to TCP in the current flush were gone (_flushSent): the value then rises while the
+// link drains, which MultiTransport reads as progress.  Reading _txBuf.size() without the lock
+// is fine here: only this (sketch) task grows the buffer, the ping task adds 4 bytes, and the
+// buffer never reallocates (reserved up front).
+size_t WiFiTransport::txSpace() const
+{
+    if (!canSend()) return 0;
+    size_t size = _txBuf.size();
+    size_t sent = _flushSent;
+    size_t used = (sent >= size) ? 0 : size - sent;
+    return (used >= TX_BUF_RESERVE) ? 0 : (TX_BUF_RESERVE - used);
+}
+
 bool WiFiTransport::isConnected() const
 {
     return _apMode || (WiFi.status() == WL_CONNECTED);
@@ -237,6 +253,7 @@ void WiFiTransport::flushLocked()
             continue;
         }
         sent  += queued;
+        _flushSent = sent;                           // progress, visible to txSpace()
         start  = millis();
         c->send();                                   // push; if it fails the data stays queued
     }
@@ -244,6 +261,7 @@ void WiFiTransport::flushLocked()
     if (!failed) c->send();                          // final push
 
     _txBuf.clear();
+    _flushSent   = 0;
     _lastSendMs  = 0;
     _lastFlushMs = millis();
 }
@@ -360,7 +378,7 @@ void WiFiTransport::startSoftAP()
     WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0));
     Serial.printf("[WiFi] SoftAP — SSID: %s  IP: %s\n",
                   _apSsid, WiFi.softAPIP().toString().c_str());
-    WiFi.setSleep(_powerSave);
+    WiFi.setSleep(_powerSave || gfxBluetoothActive());   // modem sleep must stay on while BLE is on
     startMDNS();
     startTCPServer();
     spawnTask();
@@ -415,6 +433,8 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
     if (_client) {
         AsyncClient *prev = _client;
         _client = nullptr;
+        Serial.printf("[WiFi] new connection from %s replaces the one from %s (newest wins)\n",
+                      client->remoteIP().toString().c_str(), prev->remoteIP().toString().c_str());
         prev->close();
     }
 
