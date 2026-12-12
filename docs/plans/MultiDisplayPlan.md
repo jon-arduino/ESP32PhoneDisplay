@@ -2,7 +2,7 @@
 
 Status: design agreed (2026-12-05). Stages 1, 1b and 2 built 2026-12-06/07 (host-tested; on-device testing pending). Updated 2026-12-07: protocol-level query added (stage 2), reconnect/resume moved to link protocol 1.1 (next sprint, see ProtocolV1_1Plan.md). Covers ESP32PhoneDisplay (core), ESP32WebDisplay and the RemoteGFX iPhone app (no app change in version 1).
 
-## Checkpoint 2026-12-10
+## Checkpoint 2026-12-10 (stage 4 and 5 rows updated 2026-12-11)
 
 Branches `multi-stage1` (ESP32PhoneDisplay, PR #8) and `multi-hooks` (ESP32WebDisplay, PR #1) hold everything below. Nothing is merged to `main` and no release has been cut from them.
 
@@ -12,8 +12,8 @@ Branches `multi-stage1` (ESP32PhoneDisplay, PR #8) and `multi-hooks` (ESP32WebDi
 | 1b Web hooks (`txSpace`, `disconnectClient`, `onVersion`) | built; BLE + browser works |
 | 2 Protocol level query (`VERSION_QUERY` 0x0B, `VERSION` 0xE3, caps) | built; web e2e passes; **not yet seen working on a board** (no `[Multi] display N: link protocol` line yet; a "version query sent" log line was added to find out why) |
 | 3 Joins, leaves, repaint | not started; basic joins, leaves and drops were exercised in the board tests above |
-| 4 Input owner (5 s rule, ignore non-owner input) | built 2026-12-11; host-tested (ignored input never replays, takeover after idle, mid-stroke protection, stale-finger and disconnect touch-up, keys, rule off); **not yet tried on a board** |
-| 5 Real TFT (`multi.add(tft)`) | built 2026-12-11; host-tested against the real Adafruit_GFX; **not yet tried on a board** (needs TFT type and pins for an example) |
+| 4 Input owner (5 s rule, ignore non-owner input) | built 2026-12-11; host-tested; **works on a board** (2026-12-11: TFT, BLE phone, WiFi phone and browser; takeover after 5 s) |
+| 5 Real TFT (`multi.add(tft)`) | built 2026-12-11; host-tested against the real Adafruit_GFX; **works on a board** (2026-12-11, ESP32RemoteTFT hardware, `Web_Multi4_TftTouchPaint3`: WiFi phone, BLE phone, browser and the TFT stay in sync while drawing) |
 | 6 Docs, retire DualTransport | not started |
 | Replaced-viewer rule (web): close code 4001, page stops reconnecting, "Take it back" | built 2026-12-10; e2e passes; not yet tried on a board |
 
@@ -180,3 +180,5 @@ Pass criteria for every row: no `[GFXBuf] resync`, no stuck finger, no restart o
 - ~~Protocol-level reply layout~~ Built: major(1) minor(1) reserved(2) caps(4 LE); bits 0-7 defined (see `docs/protocol.md`); preferred canvas size left out (reserved bytes).
 - ~~Does the shipped iPhone app ignore an unknown ESP-to-phone command cleanly?~~ Confirmed 2026-12-07: the iPhone app ignores unknown and undefined commands (forward compatibility), and the web page counts and ignores them. The level query is safe to send to 1.0 displays.
 - Whether a capability the TFT lacks should block the feature for every display, or only be dropped for the TFT.
+
+- Found 2026-12-11 (app, not firmware): the iPhone app crashes when switching between WiFi and BLE without disconnecting first. See `AppIssues.md`.
