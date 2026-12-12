@@ -15,7 +15,7 @@ Branches `multi-stage1` (ESP32PhoneDisplay, PR #8) and `multi-hooks` (ESP32WebDi
 | 4 Input owner (5 s rule, ignore non-owner input) | built 2026-12-11; host-tested; **works on a board** (2026-12-11: TFT, BLE phone, WiFi phone and browser; takeover after 5 s) |
 | 5 Real TFT (`multi.add(tft)`) | built 2026-12-11; host-tested against the real Adafruit_GFX; **works on a board** (2026-12-11, ESP32RemoteTFT hardware, `Web_Multi4_TftTouchPaint3`: WiFi phone, BLE phone, browser and the TFT stay in sync while drawing) |
 | 6 Docs, retire DualTransport | not started |
-| Replaced-viewer rule (web): close code 4001, page stops reconnecting, "Take it back" | built 2026-12-10; e2e passes; not yet tried on a board |
+| Replaced-viewer rule (web): close code 4001, page stops reconnecting and says "Another browser took over the display - refresh to get it back" | built 2026-12-10; **works on a board** (2026-12-12: the old tab shows the message; refreshing takes the display back). A first "Take it back" button did not work (overlay ignored clicks) and was removed |
 
 Found while testing on hardware (all fixed on the branches):
 - **WiFi modem sleep off while BLE is on aborts the sketch** ("Should enable WiFi modem sleep when both WiFi and Bluetooth are enabled"). The 1.1.0 stay-awake default triggers it for any BLE + WiFi sketch, including `DualTransport`. Fixed with `GfxRadio.h` (core) and the same check in `WebTransport` (web). **Released 1.1.0 still has it**: consider a 1.1.1 patch.
