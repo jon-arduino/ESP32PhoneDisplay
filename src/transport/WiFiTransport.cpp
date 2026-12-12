@@ -433,6 +433,8 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
     if (_client) {
         AsyncClient *prev = _client;
         _client = nullptr;
+        Serial.printf("[WiFi] new connection from %s replaces the one from %s (newest wins)\n",
+                      client->remoteIP().toString().c_str(), prev->remoteIP().toString().c_str());
         prev->close();
     }
 
