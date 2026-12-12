@@ -204,6 +204,7 @@ public:
     // ── GraphicsTransport ─────────────────────────────────────────────────────
     bool canSend() const override
     {
+        if (_local) return true;                    // a real display is always there
         for (uint8_t i = 0; i < _n; i++) if (_e[i].t->canSend()) return true;
         return false;
     }
