@@ -2,6 +2,10 @@
 
 Status: design agreed (2026-12-05). Stages 1, 1b and 2 built 2026-12-06/07 (host-tested; on-device testing pending). Updated 2026-12-07: protocol-level query added (stage 2), reconnect/resume moved to link protocol 1.1 (next sprint, see ProtocolV1_1Plan.md). Covers ESP32PhoneDisplay (core), ESP32WebDisplay and the RemoteGFX iPhone app (no app change in version 1).
 
+## Status 2026-12-12: merged
+
+PR #8 (ESP32PhoneDisplay) and PR #1 (ESP32WebDisplay) are merged to `main`, both at version 1.2.0. Stages 1 to 6 are built and have run on a board (ESP32RemoteTFT hardware: BLE phone, WiFi phone, browser and the TFT together), except the core example `Multi_TftTouchPaint3`, not yet run on a board. Older single-transport examples still work for Web and Phone. Not yet done: release tags `v1.2.0` on both repos; walking out of range; a long heap run. Next: link protocol 1.1 (`ProtocolV1_1Plan.md`), after the two iPhone app issues (`AppIssues.md`).
+
 ## Checkpoint 2026-12-10 (stage 4 and 5 rows updated 2026-12-11)
 
 Branches `multi-stage1` (ESP32PhoneDisplay, PR #8) and `multi-hooks` (ESP32WebDisplay, PR #1) hold everything below. Nothing is merged to `main` and no release has been cut from them.
