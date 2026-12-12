@@ -4,6 +4,11 @@ All notable changes to ESP32PhoneDisplay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-12
+
+### Fixed
+- A sketch that used BLE and WiFi together (`DualTransport`, or `BleTransport` and `WiFiTransport` side by side) restarted as soon as a phone connected over WiFi: ESP-IDF aborts with "Should enable WiFi modem sleep when both WiFi and Bluetooth are enabled" and the 1.1.0 default keeps the WiFi radio awake while a phone is connected. `WiFiTransport` now keeps modem sleep on while the Bluetooth controller is active and prints a one-time message.
+
 ## [Unreleased]
 
 ### Added
