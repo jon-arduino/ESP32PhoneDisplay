@@ -2,6 +2,9 @@
 
 #include <Arduino.h>
 #include <functional>
+#include "Protocol.h"
+
+class Adafruit_GFX;   // a real display (TFT) attached next to the remote displays, see localDisplay()
 
 // -----------------------------------------------------------------------------
 //  GraphicsTransport — abstract base class for all display transports
@@ -58,4 +61,47 @@ public:
                                             int16_t x,
                                             int16_t y,
                                             uint8_t z)> cb) {}
+
+    // ── Events (optional, additive) ───────────────────────────────────────────
+    // These used to exist only on the concrete transports (BleTransport,
+    // WiFiTransport).  They are on the base so MultiTransport can drive any
+    // transport through the interface.  Defaults do nothing, so custom
+    // transports written before this change compile and behave as before.
+    // Callbacks run in the transport's receive task, not in loop(): set a flag
+    // there and draw in loop().
+    virtual void onConnected      (std::function<void()> cb)        {}
+    virtual void onDisconnected   (std::function<void()> cb)        {}
+    virtual void onKey            (std::function<void(uint8_t)> cb) {}
+    virtual void onRedrawRequest  (std::function<void()> cb)        {}
+    virtual void onDisplayAvailable(std::function<void(bool)> cb)   {}
+
+    // Link protocol and features of the display(s) behind this transport.
+    // onVersion fires when a display answers the library's version query.
+    // protocolLevel(): major<<8|minor, 1.0 when unknown.  caps(): GFX_CAP_* bits the
+    // display declared; GFX_CAPS_UNKNOWN (everything allowed) until one answers, so a
+    // sketch on a single plain transport sees no change.
+    virtual void     onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) {}
+    virtual uint16_t protocolLevel() const { return GFX_PROTOCOL_1_0; }
+    virtual uint32_t caps()          const { return GFX_CAPS_UNKNOWN; }
+
+    // ── Flow control hooks used by MultiTransport (optional) ──────────────────
+    // Bytes send() can take right now without waiting.  SIZE_MAX (default)
+    // means "unknown": the transport blocks inside send() with its own
+    // timeouts, exactly as before.  Must not block.
+    virtual size_t txSpace() const { return (size_t)-1; }
+
+    // Close the current client from the sketch side (the link then goes
+    // through the normal disconnect path, and the client may reconnect).
+    // Used to cut a display that has stopped draining.  No-op by default.
+    virtual void disconnectClient() {}
+
+    // ── A real display next to the remote ones (optional) ─────────────────────
+    // A transport that has a real Adafruit_GFX display attached (MultiTransport::add(tft))
+    // returns it here.  ESP32PhoneDisplay then makes every drawing call on it too, as plain
+    // Adafruit_GFX calls: nothing is encoded, decoded or buffered for it.
+    virtual Adafruit_GFX *localDisplay() { return nullptr; }
+
+    // Called by RemoteTouchScreen from the sketch task whenever the sketch looks at touch, so a
+    // real touch panel can be polled without any extra call in the sketch.  No-op by default.
+    virtual void pollInput() {}
 };

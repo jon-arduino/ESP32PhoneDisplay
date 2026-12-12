@@ -41,6 +41,32 @@ static constexpr uint8_t BC_CMD_DISPLAY_AVAILABLE = 0xE1;  // payload: 1 byte
 // Reserved for future use — response to GFX_CMD_FLUSH_SYNC (future sprint).
 static constexpr uint8_t BC_CMD_FLUSH_DONE = 0xE2;
 
+// Reply to GFX_CMD_VERSION_QUERY (sent by the library when a display becomes
+// available).  Payload 8 bytes: major(u8) minor(u8) reserved(u16, 0) caps(u32 LE).
+// A display that never answers is a link protocol 1.0 device with unknown caps.
+static constexpr uint8_t BC_CMD_VERSION = 0xE3;
+static constexpr uint8_t BC_VERSION_PAYLOAD_LEN = 8;
+
+// ── Link protocol level and capability bits ──────────────────────────────────
+//  Level is major<<8 | minor.  1.0 = the protocol as shipped; 1.1 will add the
+//  acked stream and resume.  Capability bits say what a display can do.  Unused
+//  bits are zero; receivers ignore bits they do not know.
+static constexpr uint16_t GFX_PROTOCOL_1_0 = 0x0100;
+static constexpr uint16_t GFX_PROTOCOL_1_1 = 0x0101;
+
+static constexpr uint32_t GFX_CAP_BITMAP_1BIT = 1u << 0;   // 0x40..0x42
+static constexpr uint32_t GFX_CAP_BITMAP_RGB  = 1u << 1;   // 0x43..0x45
+static constexpr uint32_t GFX_CAP_TOUCH       = 1u << 2;
+static constexpr uint32_t GFX_CAP_KEYS        = 1u << 3;   // toolbar buttons / keys
+static constexpr uint32_t GFX_CAP_TITLE       = 1u << 4;
+static constexpr uint32_t GFX_CAP_FONTS       = 1u << 5;   // custom GFX fonts (issue #5)
+static constexpr uint32_t GFX_CAP_UTF8        = 1u << 6;   // UTF-8 text (issue #6)
+static constexpr uint32_t GFX_CAP_ACKED_STREAM = 1u << 7;  // link protocol 1.1
+// What the shipped apps do today:
+static constexpr uint32_t GFX_CAPS_BASELINE = 0x1F;
+// "Unknown: do not restrict anything" (no display has answered).
+static constexpr uint32_t GFX_CAPS_UNKNOWN  = 0xFFFFFFFFu;
+
 // ── Touch events ─────────────────────────────────────────────────────────────
 //  Coordinates are mapped to virtual display space (0,0)..(w-1,h-1).
 //  Compatible with Adafruit_TouchScreen TSPoint API — see RemoteTouchScreen.h.
