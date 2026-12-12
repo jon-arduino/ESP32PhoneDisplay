@@ -11,7 +11,7 @@ Branches `multi-stage1` (ESP32PhoneDisplay, PR #8) and `multi-hooks` (ESP32WebDi
 | 1 MultiTransport (fan-out, throttle to slowest, stall drop, aggregated events) | built; host-tested; **tested on a board: BLE + WiFi phone, BLE + browser, all three together start up and run** |
 | 1b Web hooks (`txSpace`, `disconnectClient`, `onVersion`) | built; BLE + browser works |
 | 2 Protocol level query (`VERSION_QUERY` 0x0B, `VERSION` 0xE3, caps) | built; web e2e passes; **not yet seen working on a board** (no `[Multi] display N: link protocol` line yet; a "version query sent" log line was added to find out why) |
-| 3 Joins, leaves, repaint | not started; basic joins, leaves and drops were exercised in the board tests above |
+| 3 Joins, leaves, repaint | **verified on a board 2026-12-12** (ESP32RemoteTFT hardware, all four displays up): forced drops of BLE, WiFi phone and browser (`b`, `f`, `w`, and the 6 s hold-offs) each reconnect and repaint (647 dots in about 340 ms) while the others carry on; no stall drops, no resync lines; input owner released when its display leaves. Not yet run: walking out of range, a long run for heap |
 | 4 Input owner (5 s rule, ignore non-owner input) | built 2026-12-11; host-tested; **works on a board** (2026-12-11: TFT, BLE phone, WiFi phone and browser; takeover after 5 s) |
 | 5 Real TFT (`multi.add(tft)`) | built 2026-12-11; host-tested against the real Adafruit_GFX; **works on a board** (2026-12-11, ESP32RemoteTFT hardware, `Web_Multi4_TftTouchPaint3`: WiFi phone, BLE phone, browser and the TFT stay in sync while drawing) |
 | 6 Docs, retire DualTransport | not started |
