@@ -378,7 +378,7 @@ void WiFiTransport::startSoftAP()
     WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0));
     Serial.printf("[WiFi] SoftAP — SSID: %s  IP: %s\n",
                   _apSsid, WiFi.softAPIP().toString().c_str());
-    WiFi.setSleep(_powerSave);
+    WiFi.setSleep(_powerSave || gfxBluetoothActive());   // modem sleep must stay on while BLE is on
     startMDNS();
     startTCPServer();
     spawnTask();
