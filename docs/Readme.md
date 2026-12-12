@@ -10,7 +10,8 @@ The library speaks directly to the **RemoteGraphics iOS app** (available on the 
 
 - **Adafruit GFX–compatible API** — pixels, lines, rectangles, circles, triangles, text, bitmaps
 - **BLE and WiFi transports** — BLE for zero-config simplicity, WiFi for high throughput
-- **DualTransport** — advertise BLE and WiFi simultaneously, switch seamlessly
+- **MultiTransport** — up to four displays at once (iPhone over BLE, iPhone over WiFi, a browser, a real TFT), one drawing call for all of them
+- **DualTransport** *(deprecated, use MultiTransport)* — advertise BLE and WiFi simultaneously, switch seamlessly
 - **RemoteTouchScreen** — Adafruit_TouchScreen–compatible touch input via back-channel
 - **Compat layer** — drop-in replacement for Adafruit_TFTLCD sketches with minimal changes
 - **Connection interval control** — tune BLE latency for games and real-time applications
@@ -120,7 +121,8 @@ void loop() {
 |-----------|----------|
 | `BleTransport` | Simple setup, no WiFi credentials, up to ~1300 fillRect/s |
 | `WiFiTransport` | Maximum throughput (~5500 fillRect/s), RTT monitoring |
-| `DualTransport` | Best of both — iPhone chooses BLE or WiFi at connect time |
+| `MultiTransport` | Several displays at once: BLE, WiFi, browser and a real TFT |
+| `DualTransport` | *Deprecated, use `MultiTransport`.* iPhone chooses BLE or WiFi at connect time |
 
 ### Performance Reference
 
@@ -370,7 +372,44 @@ void     resetRttStats();
 
 ---
 
+### MultiTransport
+
+Several displays at once, from one sketch and with no change to the drawing code: any mix of BLE, WiFi (and the ESP32WebDisplay browser transport), plus one real TFT. Every display shows the same picture.
+
+```cpp
+#include <transport/BleTransport.h>
+#include <transport/WiFiTransport.h>
+#include <transport/MultiTransport.h>
+
+BleTransport   ble;
+WiFiTransport  wifi("ssid", "password");
+MultiTransport transport;                   // the sketch talks only to this
+ESP32PhoneDisplay display(transport);
+RemoteTouchScreen ts(transport);
+
+void setup() {
+    transport.add(ble);                     // up to 4 transports
+    transport.add(wifi);
+    // transport.add(tft);                  // optional: a real Adafruit_GFX display (see below)
+    transport.onDisplayAvailable([](bool on) { if (on) repaintPending = true; });   // as with one transport
+    ble.begin();
+    wifi.begin();
+}
+```
+
+- **Joins and leaves:** `onDisplayAvailable(true)` fires whenever any display joins, so the sketch repaints and the repaint goes to all displays. `false` fires only when the last display leaves.
+- **Slow displays:** the sketch is throttled to the slowest display; a display that accepts no data for 2 s (`setStallTimeoutMs()`) is disconnected and the others carry on.
+- **Input owner:** one display owns touch and keys. Input from the others is ignored (never queued). After the owner has been silent for 5 s (`setInputIdleMs()`) and has no finger down, the first display to touch becomes the owner. `inputOwner()` tells who.
+- **Real TFT:** `transport.add(tft)` takes any `Adafruit_GFX` display. Every drawing call is also made on it directly, as a plain Adafruit_GFX call; nothing is encoded or buffered for it. It is always there (`onDisplayAvailable(false)` never fires) and one TFT can be attached. Its touch panel: `transport.setLocalTouch(reader)`, polled by `RemoteTouchScreen`, same owner rule. `transport.localKey(k)` for a board button. Set the TFT up yourself and pass its size to `display.begin(w, h)`.
+- **Display features:** the library asks each display what it supports (`GFX_CMD_VERSION_QUERY`); a display that does not answer is treated as protocol 1.0 with the baseline features. `transport.protocolLevel()` and `transport.caps()` give the common set.
+- **One display per transport:** a second phone on WiFi (or a second browser) replaces the first.
+- **Single-transport sketches** do not change: `BleTransport`, `WiFiTransport` and `WebTransport` keep their API and callbacks.
+
+Examples: `Multi_TouchPaint3` (BLE + WiFi), `Multi_TftTouchPaint3` (BLE + WiFi + a real TFT on the ESP32RemoteTFT hardware).
+
 ### DualTransport
+
+**Deprecated:** use `MultiTransport` (BLE + WiFi becomes two `add()` calls, and more than two displays can be shown at once). `DualTransport` still works and is kept for existing sketches.
 
 Wraps `BleTransport` and `WiFiTransport`. Both advertise simultaneously. Whichever connects first becomes active. Switching between transports is seamless.
 
@@ -691,7 +730,9 @@ sketch (loop, core 1)
     ├── GraphicsTransport (abstract)
     │       ├── BleTransport    → NimBLE notifications (core 0 drain task)
     │       ├── WiFiTransport   → AsyncTCP writes (core 0 background task)
-    │       └── DualTransport   → wraps both, active one receives sends
+    │       ├── DualTransport   → wraps both, active one receives sends (deprecated)
+    │       └── MultiTransport  → up to 4 transports at once, plus a real TFT that gets plain
+    │                           Adafruit_GFX calls; throttles to the slowest, owns the input rule
     │
     └── RemoteTouchScreen
             registers onTouch callback with transport

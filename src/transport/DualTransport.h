@@ -3,6 +3,10 @@
 // -----------------------------------------------------------------------------
 //  DualTransport — GraphicsTransport adapter for simultaneous BLE + WiFi
 //
+//  DEPRECATED since 1.2: use MultiTransport (transport.add(ble); transport.add(wifi);), which also
+//  handles more displays, a real TFT, slow displays and the input owner.  This class is kept so
+//  existing sketches keep compiling and behaving as before.
+//
 //  Wraps BleTransport and WiFiTransport. Whichever connects first (or most
 //  recently) becomes the active transport. If the active transport disconnects
 //  and the other is still connected, it switches automatically.
