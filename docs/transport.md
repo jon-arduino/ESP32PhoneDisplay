@@ -85,6 +85,8 @@ WiFiTransport transport("MySSID", "MyPassword", "esp32-display");
 
 // Optional SoftAP fallback if home network unavailable
 transport.setSoftAP("ESP32-Display", "display123", 15000);
+// Access point only (no router at all, open network): staTimeoutMs = 0
+// transport.setSoftAP("Remote_GFX", nullptr, 0);
 
 // Adjust heartbeat (default: 3s interval, 9s timeout)
 transport.setHeartbeat(5000, 15000);

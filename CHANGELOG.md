@@ -6,6 +6,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `WiFiTransport::setSoftAP(ssid, password, 0)`: access point only, no station connection is tried (password `nullptr` = open network). The access point allows up to 8 stations. When the web transport (ESP32WebDisplay) runs in the same sketch it can use the same access point: whichever `begin()` runs first starts it, the other shares it.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

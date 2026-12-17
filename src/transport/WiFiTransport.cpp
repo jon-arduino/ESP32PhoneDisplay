@@ -1,5 +1,18 @@
 #include "WiFiTransport.h"
 #include <string.h>
+#include <esp_wifi.h>
+
+// True when the access point is already up with this name.  Another transport (the web one) may
+// have started it: then this one just shares it instead of restarting it (which would drop clients).
+static bool softApRunningAs(const char *ssid)
+{
+    wifi_mode_t mode;
+    if (esp_wifi_get_mode(&mode) != ESP_OK || (mode != WIFI_MODE_AP && mode != WIFI_MODE_APSTA)) return false;
+    wifi_config_t cfg;
+    if (esp_wifi_get_config(WIFI_IF_AP, &cfg) != ESP_OK) return false;
+    size_t n = strlen(ssid);
+    return cfg.ap.ssid_len == n && memcmp(cfg.ap.ssid, ssid, n) == 0;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Design notes
@@ -79,6 +92,11 @@ void WiFiTransport::begin()
         configASSERT(_writeMutex);
     }
     _txBuf.reserve(TX_BUF_RESERVE + PING_HEADROOM);   // headroom: see PING_HEADROOM
+
+    if (_apSsid && _staTimeoutMs == 0) {      // access point only: no station connection is tried
+        startSoftAP();
+        return;
+    }
 
     WiFi.mode(_apSsid ? WIFI_AP_STA : WIFI_STA);
     WiFi.begin(_ssid, _password);
@@ -369,15 +387,20 @@ void WiFiTransport::switchToSoftAP()
 void WiFiTransport::startSoftAP()
 {
     _apMode = true;
-    WiFi.mode(WIFI_AP);
-    if (!WiFi.softAP(_apSsid, _apPassword)) {
-        Serial.println("[WiFi] ERROR: softAP() failed");
-        return;
+    if (softApRunningAs(_apSsid)) {
+        Serial.printf("[WiFi] SoftAP %s already running (shared)  IP: %s\n",
+                      _apSsid, WiFi.softAPIP().toString().c_str());
+    } else {
+        WiFi.mode(WIFI_AP);
+        if (!WiFi.softAP(_apSsid, _apPassword, 1, 0, 8)) {      // channel 1, visible, up to 8 stations
+            Serial.println("[WiFi] ERROR: softAP() failed");
+            return;
+        }
+        IPAddress ip(192, 168, 4, 1);
+        WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0));
+        Serial.printf("[WiFi] SoftAP — SSID: %s  IP: %s\n",
+                      _apSsid, WiFi.softAPIP().toString().c_str());
     }
-    IPAddress ip(192, 168, 4, 1);
-    WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0));
-    Serial.printf("[WiFi] SoftAP — SSID: %s  IP: %s\n",
-                  _apSsid, WiFi.softAPIP().toString().c_str());
     WiFi.setSleep(_powerSave || gfxBluetoothActive());   // modem sleep must stay on while BLE is on
     startMDNS();
     startTCPServer();

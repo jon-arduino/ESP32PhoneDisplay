@@ -40,7 +40,11 @@ public:
                   const char *mdnsHostname = "esp32-display",
                   uint16_t    tcpPort      = 9000);
 
-    // ── SoftAP fallback ───────────────────────────────────────────────────────
+    // ── SoftAP fallback / access point only ───────────────────────────────────
+    // staTimeoutMs > 0: try the station connection first, start the access point if it fails.
+    // staTimeoutMs == 0: access point only, no station connection is tried (apPassword nullptr =
+    // open network).  The web transport (ESP32WebDisplay) can use the same access point: whichever
+    // begin() runs first starts it, the other shares it.
     void setSoftAP(const char *apSsid,
                    const char *apPassword,
                    uint32_t    staTimeoutMs = 15000)
