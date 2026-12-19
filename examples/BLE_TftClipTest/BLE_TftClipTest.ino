@@ -6,9 +6,10 @@
 // at the same time. Hold them side by side: the two should match pixel for
 // pixel. Each page also says in the middle what you should see.
 //
-// Hardware, pins and libraries: see TftBoard.h in this folder (same board and
-// file as Multi_TftTouchPaint3). No TFT? The sketch still runs on the phone
-// alone; the TFT just reports "not ready" on Serial.
+// Hardware, pins and libraries: see TftBoard.h in this folder (same file as
+// ESP32WebDisplay's remote_GFX_Demo). It picks the ESP32-S3 (N16R8) wiring
+// automatically on an S3 board, and the DevKit V1 wiring otherwise. No TFT?
+// The sketch still runs on the phone alone; Serial reports "not ready".
 //
 // Controls:
 //   iPhone toolbar  Prev / Next
@@ -44,7 +45,7 @@
 #define DISP_W  TftPins::width     // 320
 #define DISP_H  TftPins::height    // 480
 
-#define NEXT_BUTTON_PIN  0         // DevKit BOOT button. -1 = none.
+#define NEXT_BUTTON_PIN  0         // BOOT button (GPIO 0 on DevKit and S3). -1 = none.
 
 BleTransport      ble;
 MultiTransport    transport;       // phone over BLE + the TFT

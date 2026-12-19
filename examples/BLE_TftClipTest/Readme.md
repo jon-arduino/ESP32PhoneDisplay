@@ -20,13 +20,19 @@ look for differences. Each page also says in the middle what you should see.
 
 ## Hardware
 
-The ESP32RemoteTFT board (ESP32 DevKit, ST7796S 320x480, FT6336U touch).
-Pins and libraries are in `TftBoard.h`, the same file as Multi_TftTouchPaint3.
-Without a TFT the sketch still runs on the phone alone.
+ST7796S 320x480 TFT with FT6336U touch, on an ESP32-S3 (N16R8) or an ESP32
+DevKit V1. `TftBoard.h` is the same file as ESP32WebDisplay's remote_GFX_Demo:
+it picks the S3 wiring automatically on an S3 board (SCK 18, MOSI 8, LCD_RS 9,
+LCD_RST 10, LCD_CS 11, backlight 17, touch SDA 6, SCL 15, RST 7) and the DevKit
+wiring otherwise. Without a TFT the sketch still runs on the phone alone.
+
+For PlatformIO on the S3, use a board with 16 MB flash and octal PSRAM, for
+example `board = esp32-s3-devkitc-1` with `board_build.arduino.memory_type = qio_opi`,
+`board_upload.flash_size = 16MB`, `board_build.partitions = default_16MB.csv`.
 
 ## How to run
 
-1. Flash to the board (PlatformIO env `esp32tft`, see `pio_env`).
+1. Flash to the board (`pio_env` picks the `esp32s3tft` environment).
 2. In the RemoteGFX app, tap **Bluetooth** and connect to **ClipTest**.
 3. Step through the pages with **Prev** / **Next** in the phone toolbar,
    the **BOOT** button (next), or `n` / `p` / `r` in the Serial Monitor.
