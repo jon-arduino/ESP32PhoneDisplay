@@ -114,10 +114,10 @@ Adafruit_GFX `drawBitmap()`. Byte count = ceil(w × h / 8).
 | 0x55 | CP437             | enable(1)     |
 | 0x56 | SET_FONT          | fontId(2)     |
 | 0x57 | WRITE_CHAR        | c(1)          |
-| 0x58 | FONT_DEFINE       | slot(1) fingerprint(4) first(2) last(2) yAdvance(1) glyphCount(2) bitmapBytes(4) |
-| 0x59 | FONT_CHUNK        | slot(1) offset(4) data(n), n <= 1024 |
+| 0x5A | FONT_DEFINE       | slot(1) fingerprint(4) first(2) last(2) yAdvance(1) glyphCount(2) bitmapBytes(4) |
+| 0x5B | FONT_CHUNK        | slot(1) offset(4) data(n), n <= 1024 |
 
-#### Fonts (0x56, 0x58, 0x59)
+#### Fonts (0x56, 0x5A, 0x5B)
 
 `setFont(font)` sends the GFXfont to the displays the first time it is used on a connection, then
 selects it. Nothing is built into the displays.
@@ -226,7 +226,7 @@ When a display becomes available, `MultiTransport` sends `VERSION_QUERY` (0x0B) 
 | 2 | `GFX_CAP_TOUCH`       | touch |
 | 3 | `GFX_CAP_KEYS`        | toolbar buttons / keys |
 | 4 | `GFX_CAP_TITLE`       | title |
-| 5 | `GFX_CAP_FONTS`       | GFXfonts sent by the ESP (0x56, 0x58, 0x59) |
+| 5 | `GFX_CAP_FONTS`       | GFXfonts sent by the ESP (0x56, 0x5A, 0x5B) |
 | 6 | `GFX_CAP_UTF8`        | UTF-8 text (not supported yet) |
 | 7 | `GFX_CAP_ACKED_STREAM`| link protocol 1.1 acked stream and resume |
 

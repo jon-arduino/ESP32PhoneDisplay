@@ -81,8 +81,8 @@ enum GfxCommand : uint8_t
     GFX_CMD_CP437             = 0x55,
     GFX_CMD_SET_FONT          = 0x56,  // fontId(2): 0 = built-in font, 1..GFX_FONT_SLOTS = a sent font
     GFX_CMD_WRITE_CHAR        = 0x57,
-    GFX_CMD_FONT_DEFINE       = 0x58,  // start sending a GFXfont into a slot (GfxFontDefinePayload)
-    GFX_CMD_FONT_CHUNK        = 0x59,  // part of that font's data (GfxFontChunkPayload + bytes)
+    GFX_CMD_FONT_DEFINE       = 0x5A,  // start sending a GFXfont into a slot (GfxFontDefinePayload)
+    GFX_CMD_FONT_CHUNK        = 0x5B,  // part of that font's data (GfxFontChunkPayload + bytes)
 
     // Optional / future
     GFX_CMD_GET_TEXT_BOUNDS   = 0x60,
@@ -148,7 +148,7 @@ struct GFX_PACKED GfxSetTextWrapPayload    { uint8_t wrap; };
 struct GFX_PACKED GfxCp437Payload          { uint8_t enable; };
 struct GFX_PACKED GfxSetFontPayload        { uint16_t fontId; };
 
-// ── Fonts sent by the ESP (0x58 / 0x59) ─────────────────────────────────────────
+// ── Fonts sent by the ESP (0x5A / 0x5B; 0x58 is the app's writeTextUTF8) ─────────────────────────────────────────
 // setFont(font) sends the font to the displays the first time it is used on a connection, then
 // selects it with SET_FONT.  Font data is the glyph table, glyphCount records of 7 packed bytes
 // (bitmapOffset u16 LE, width, height, xAdvance, xOffset i8, yOffset i8), followed by bitmapBytes

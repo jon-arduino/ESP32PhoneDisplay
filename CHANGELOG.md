@@ -7,7 +7,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- Fonts on the phone and in the browser: `setFont()` now works with any GFXfont, Adafruit's or one made with fontconvert. The first time a font is used on a connection the library sends it to the displays (`GFX_CMD_FONT_DEFINE` 0x58, then `GFX_CMD_FONT_CHUNK` 0x59 pieces of up to 1 KB) and selects it by slot with `SET_FONT`. Nothing is built into the app or the web page, so no sketch grows; only fonts the sketch already includes are sent (FreeSans 9pt is about 1.8 KB, 24pt fonts about 8 KB). Fonts are sent again after a display reconnects or joins. Displays need `GFX_CAP_FONTS`; one that answers the version query without it gets no font commands.
+- Fonts on the phone and in the browser: `setFont()` now works with any GFXfont, Adafruit's or one made with fontconvert. The first time a font is used on a connection the library sends it to the displays (`GFX_CMD_FONT_DEFINE` 0x5A, then `GFX_CMD_FONT_CHUNK` 0x5B pieces of up to 1 KB) and selects it by slot with `SET_FONT`. Nothing is built into the app or the web page, so no sketch grows; only fonts the sketch already includes are sent (FreeSans 9pt is about 1.8 KB, 24pt fonts about 8 KB). Fonts are sent again after a display reconnects or joins. Displays need `GFX_CAP_FONTS`; one that answers the version query without it gets no font commands.
 - `GraphicsTransport::linkEpoch()`: changes when a display connects or joins (BLE, WiFi, `MultiTransport`, `DualTransport`). Custom transports need not implement it.
 - `ESP32PhoneDisplay::fontFingerprint(font)`: CRC-32 that identifies a font by content.
 
