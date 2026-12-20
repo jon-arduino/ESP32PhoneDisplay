@@ -111,6 +111,12 @@ void BackChannelParser::dispatch(uint8_t cmd, const uint8_t *payload, size_t pay
             }
             break;
 
+        case BC_CMD_PIXEL_CHECKSUM:
+        case BC_CMD_PIXEL_DATA:
+            _stats.pixelReplies++;
+            if (payload && _pixelCallback) _pixelCallback(cmd, payload, payloadLen);
+            break;
+
         default:
             _stats.unknownCmds++;
             break;

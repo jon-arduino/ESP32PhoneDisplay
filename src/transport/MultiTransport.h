@@ -111,6 +111,9 @@ public:
         t.onVersion([this, i](uint8_t major, uint8_t minor, uint32_t c) { entryVersion(i, major, minor, c); });
         t.onKey([this, i](uint8_t k)   { entryKey(i, k); });
         t.onTouch([this, i](uint8_t c, int16_t x, int16_t y, uint8_t z) { entryTouch(i, c, x, y, z); });
+        t.onPixelReply([this, i](uint8_t, uint8_t cmd, const uint8_t *p, size_t n) {
+            if (_onPixel) _onPixel(i, cmd, p, n);              // source = entry number
+        });
         return true;
     }
 
@@ -278,6 +281,10 @@ public:
     void onRedrawRequest(std::function<void()> cb) override          { _onRedraw = cb; }
     void onKey(std::function<void(uint8_t)> cb) override             { _onKey = cb; }
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _onTouch = cb; }
+    // Readback answers from every display, tagged with the entry number.  ESP32PhoneDisplay
+    // takes the first display that answers a request and ignores the others.  The attached TFT
+    // cannot be read back.
+    void onPixelReply(PixelReplyFn cb) override { _onPixel = cb; }
 
 private:
     struct Entry {
@@ -518,4 +525,5 @@ private:
     std::function<void()>     _onRedraw;
     std::function<void(uint8_t)> _onKey;
     std::function<void(uint8_t, int16_t, int16_t, uint8_t)> _onTouch;
+    PixelReplyFn _onPixel;
 };

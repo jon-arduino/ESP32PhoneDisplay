@@ -84,6 +84,13 @@ public:
     virtual uint16_t protocolLevel() const { return GFX_PROTOCOL_1_0; }
     virtual uint32_t caps()          const { return GFX_CAPS_UNKNOWN; }
 
+    // Pixel readback answers (BC_CMD_PIXEL_CHECKSUM / BC_CMD_PIXEL_DATA, see Protocol.h), used by
+    // ESP32PhoneDisplay::readChecksum() / readPixels().  source tells displays apart when there
+    // are several (MultiTransport passes its entry number, others 0).  Runs in the receive task;
+    // the payload is only valid during the call.  Default: no back channel, no readback.
+    using PixelReplyFn = std::function<void(uint8_t source, uint8_t cmd, const uint8_t *payload, size_t len)>;
+    virtual void onPixelReply(PixelReplyFn cb) {}
+
     // Changes every time a display connects or joins.  ESP32PhoneDisplay sends a font again
     // after a change, because the new display has not got it.  0 (default) = not tracked: the
     // library then only notices a reconnect when canSend() goes false and true again.

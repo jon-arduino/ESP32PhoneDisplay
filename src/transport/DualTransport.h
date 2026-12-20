@@ -158,6 +158,13 @@ public:
         _wifi.onTouch(cb);
     }
 
+    void onPixelReply(PixelReplyFn cb) override
+    {
+        // Register on both — only the active one answers.  source 0 = BLE, 1 = WiFi.
+        _ble.onPixelReply ([cb](uint8_t, uint8_t c, const uint8_t *p, size_t n) { if (cb) cb(0, c, p, n); });
+        _wifi.onPixelReply([cb](uint8_t, uint8_t c, const uint8_t *p, size_t n) { if (cb) cb(1, c, p, n); });
+    }
+
     // ── Callbacks ─────────────────────────────────────────────────────────────
     uint32_t linkEpoch() const override { return _ble.linkEpoch() + _wifi.linkEpoch(); }
     void onConnected   (std::function<void()> cb) { _onConnected    = cb; }

@@ -35,6 +35,7 @@
 #include "GraphicsTransport.h"
 #include "GraphicsProtocol.h"
 #include "Protocol.h"
+#include <mutex>
 
 // RGB565 colour type — same as Adafruit_GFX
 using Color = uint16_t;
@@ -152,6 +153,34 @@ public:
     uint32_t displayCaps() const;
     bool     supports(uint32_t cap) const { return (displayCaps() & cap) == cap; }
 
+    // ── Pixel readback, for tests that check themselves ───────────────────────
+    // Ask the phone what it shows.  It answers from its picture at the size given to begin(), in
+    // the current rotation, before the app scales it to the phone's screen, so pixel (x, y) is
+    // your pixel (x, y) and lines up 1:1 with a GFXcanvas16 of the same size.  Both calls flush()
+    // first and wait: the answer comes after everything drawn before it.  The rectangle may run
+    // off the screen; pixels outside it read as 0, as GFXcanvas16::getPixel() does.
+    //
+    //   readChecksum()  CRC-32 of the rectangle; compare it with pixelChecksum() of what you
+    //                   expect.  10 bytes each way, so it is cheap enough to run after every page.
+    //   readPixels()    the rectangle's RGB565 pixels into buf (w*h values, row-major).  2 bytes a
+    //                   pixel come back: over BLE a 320x240 screen takes a few seconds.
+    //
+    // timeoutMs is the longest wait for the next part of the answer.  Both return false on a
+    // timeout, when the display cannot do it (an app without readback: see supports() and
+    // GFX_CAP_READBACK) or has no picture yet (no begin()); the reason goes to Serial.  With
+    // MultiTransport the first phone that answers is used; the attached TFT cannot be read.
+    // Call from the sketch task (loop()), never from a transport callback.
+    bool readChecksum(int16_t x, int16_t y, int16_t w, int16_t h, uint32_t *crc,
+                      uint32_t timeoutMs = 2000);
+    bool readPixels(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t *buf,
+                    uint32_t timeoutMs = 2000);
+
+    // The checksum readChecksum() returns: CRC-32 (zlib) of RGB565 pixels as little-endian bytes.
+    // The canvas version reads with getPixel(), so the canvas rotation counts and pixels outside
+    // the canvas are 0, exactly like the phone's answer.
+    static uint32_t pixelChecksum(const uint16_t *pixels, size_t count);
+    static uint32_t pixelChecksum(GFXcanvas16 &canvas, int16_t x, int16_t y, int16_t w, int16_t h);
+
     // Print interface — called by print()/println()
     size_t write(uint8_t c) override;
 
@@ -192,6 +221,28 @@ private:
     int8_t    _fontSlot  = -1;         // slot of the font in use, -1 = built-in font
     uint32_t  _downEpoch = 0;          // reconnects seen through canSend()
     bool      _linkDown  = true;
+
+    // Pixel readback in progress (see readPixels()).  Written by the receive task under _rdLock.
+    struct ReadState {
+        bool      active = false;      // a request is waiting for its answer
+        bool      done   = false;      // the whole answer arrived (or an error did)
+        uint8_t   id     = 0;
+        uint8_t   cmd    = 0;          // BC_CMD_PIXEL_CHECKSUM or BC_CMD_PIXEL_DATA expected
+        uint8_t   status = 0;          // BC_PIXEL_* from the display, or RD_* below
+        int16_t   source = -1;         // display that answered first (-1 = none yet)
+        uint32_t  crc    = 0;
+        uint16_t *buf    = nullptr;
+        uint32_t  total  = 0;          // pixels expected
+        uint32_t  got    = 0;          // pixels received
+        uint32_t  lastMs = 0;          // millis() of the last part
+    };
+    ReadState  _rd;
+    std::mutex _rdLock;
+    uint8_t    _rdId     = 0;
+    bool       _rdHooked = false;
+    bool readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, int16_t h,
+                  uint16_t *buf, uint32_t *crc, uint32_t timeoutMs);
+    void pixelReply(uint8_t source, uint8_t cmd, const uint8_t *p, size_t n);
 
     uint32_t fontEpoch();
     int      fontSlotFor(const GFXfont *font);
