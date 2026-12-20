@@ -114,6 +114,30 @@ Adafruit_GFX `drawBitmap()`. Byte count = ceil(w × h / 8).
 | 0x55 | CP437             | enable(1)     |
 | 0x56 | SET_FONT          | fontId(2)     |
 | 0x57 | WRITE_CHAR        | c(1)          |
+| 0x58 | FONT_DEFINE       | slot(1) fingerprint(4) first(2) last(2) yAdvance(1) glyphCount(2) bitmapBytes(4) |
+| 0x59 | FONT_CHUNK        | slot(1) offset(4) data(n), n <= 1024 |
+
+#### Fonts (0x56, 0x58, 0x59)
+
+`setFont(font)` sends the GFXfont to the displays the first time it is used on a connection, then
+selects it. Nothing is built into the displays.
+
+- **FONT_DEFINE** starts a font in `slot` (1..8). Its data is `glyphCount` glyph records of 7 bytes
+  (bitmapOffset u16 LE, width, height, xAdvance, xOffset i8, yOffset i8) followed by `bitmapBytes`
+  of glyph bitmaps, exactly as in the GFXfont (glyphCount = last - first + 1).
+- **FONT_CHUNK** carries that data in pieces; `offset` counts from the first glyph record.
+- `fingerprint` is the CRC-32 (IEEE, as zlib) of first (u16 LE), last (u16 LE), yAdvance (u8) and the
+  glyph records. A display checks it when the last byte arrives and may keep fonts by fingerprint.
+  It uses the font only when every byte has arrived and the fingerprint matches.
+- **SET_FONT** `fontId`: 0 = built-in 5x7 font, 1..8 = slot. Bit 15 set = select without moving the
+  cursor; without it, the display moves the cursor as Adafruit_GFX::setFont() does (down 6 pixels from
+  the built-in font to a GFXfont, up 6 going back). A slot the display does not have draws with the
+  built-in font.
+- Text in a GFXfont follows Adafruit_GFX::write()/drawChar(): the cursor is the baseline, newline adds
+  yAdvance x size, wrap when x + size x (xOffset + width) > screen width, the background colour is not
+  drawn, characters outside first..last are skipped.
+- The library sends a font again after the transport's `linkEpoch()` changes (a display connected or
+  joined). Displays forget sent fonts when they reset on a new connection.
 
 ### Touch control commands
 
@@ -202,7 +226,7 @@ When a display becomes available, `MultiTransport` sends `VERSION_QUERY` (0x0B) 
 | 2 | `GFX_CAP_TOUCH`       | touch |
 | 3 | `GFX_CAP_KEYS`        | toolbar buttons / keys |
 | 4 | `GFX_CAP_TITLE`       | title |
-| 5 | `GFX_CAP_FONTS`       | custom GFX fonts (not supported yet) |
+| 5 | `GFX_CAP_FONTS`       | GFXfonts sent by the ESP (0x56, 0x58, 0x59) |
 | 6 | `GFX_CAP_UTF8`        | UTF-8 text (not supported yet) |
 | 7 | `GFX_CAP_ACKED_STREAM`| link protocol 1.1 acked stream and resume |
 

@@ -135,7 +135,14 @@ public:
     void setTextSize(uint8_t size);
     void setTextWrap(bool wrap);
     void cp437(bool enable = true);
+    // Any GFXfont, Adafruit's or your own: the first time a font is used on a connection it is
+    // sent to the phone or browser (a few KB, once), then selected.  It is sent again after a
+    // display reconnects or joins.  The TFT draws it directly, as always.
     void setFont(const GFXfont *font);
+
+    // CRC-32 of a GFXfont's first, last, yAdvance and glyph table (7 packed bytes per glyph).
+    // Displays use it to check and cache sent fonts.
+    static uint32_t fontFingerprint(const GFXfont *font);
 
     // What the connected display(s) declared (needs MultiTransport; see GFX_CAP_* in
     // Protocol.h).  protocolLevel() is major<<8|minor (0x0100 = 1.0).  displayCaps() is
@@ -172,6 +179,24 @@ private:
     bool            _wrap     = true;
     bool            _cp437    = false;
     const GFXfont  *_font     = nullptr;
+
+    // Fonts sent to the displays (see setFont()).
+    struct FontSlot {
+        const GFXfont *font  = nullptr;
+        uint32_t       fp    = 0;
+        uint32_t       epoch = 0;      // fontEpoch() when it was last sent
+        bool           sent  = false;
+    };
+    FontSlot  _fontSlots[GFX_FONT_SLOTS];
+    uint8_t   _fontNext  = 0;          // next slot to reuse when all are taken
+    int8_t    _fontSlot  = -1;         // slot of the font in use, -1 = built-in font
+    uint32_t  _downEpoch = 0;          // reconnects seen through canSend()
+    bool      _linkDown  = true;
+
+    uint32_t fontEpoch();
+    int      fontSlotFor(const GFXfont *font);
+    bool     fontStale(int slot);
+    void     sendFont(int slot);
 
     void sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen);
     void sendCommandWithTail(uint8_t cmd,

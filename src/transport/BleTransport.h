@@ -87,6 +87,7 @@ public:
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _bc.onTouch(cb); }
     void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
     void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }
+    uint32_t linkEpoch() const override { return _linkEpoch; }   // +1 per connection
 
     // MultiTransport hooks: free room in the TX stream buffer, and a drop of
     // the current link (advertising restarts at once; the phone reconnects).
@@ -126,6 +127,7 @@ private:
     volatile bool _cccdNotify     = false;
     volatile bool _cccdIndicate   = false;
     volatile int  _lastStatusCode = 0;
+    volatile uint32_t _linkEpoch  = 0;     // linkEpoch(): bumped when a phone subscribes
 
     // ── TX stream buffer ──────────────────────────────────────────────────────
     // Single producer (sendBytes), single consumer (drain task).

@@ -159,6 +159,7 @@ public:
     }
 
     // ── Callbacks ─────────────────────────────────────────────────────────────
+    uint32_t linkEpoch() const override { return _ble.linkEpoch() + _wifi.linkEpoch(); }
     void onConnected   (std::function<void()> cb) { _onConnected    = cb; }
     void onDisconnected(std::function<void()> cb) { _onDisconnected = cb; }
     void onKey         (std::function<void(uint8_t)> cb)

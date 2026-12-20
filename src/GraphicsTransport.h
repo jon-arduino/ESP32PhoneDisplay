@@ -84,6 +84,11 @@ public:
     virtual uint16_t protocolLevel() const { return GFX_PROTOCOL_1_0; }
     virtual uint32_t caps()          const { return GFX_CAPS_UNKNOWN; }
 
+    // Changes every time a display connects or joins.  ESP32PhoneDisplay sends a font again
+    // after a change, because the new display has not got it.  0 (default) = not tracked: the
+    // library then only notices a reconnect when canSend() goes false and true again.
+    virtual uint32_t linkEpoch()     const { return 0; }
+
     // ── Flow control hooks used by MultiTransport (optional) ──────────────────
     // Bytes send() can take right now without waiting.  SIZE_MAX (default)
     // means "unknown": the transport blocks inside send() with its own

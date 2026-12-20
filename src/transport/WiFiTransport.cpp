@@ -445,6 +445,7 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
     _bc.reset();
     reset();   // clears _txBuf under mutex — safe against background task
     _ping.onConnected();
+    _linkEpoch = _linkEpoch + 1;
 
     Serial.printf("[WiFi] iPhone connected from %s\n",
                   client->remoteIP().toString().c_str());

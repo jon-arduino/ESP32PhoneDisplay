@@ -269,6 +269,9 @@ public:
     }
 
     // ── Events ────────────────────────────────────────────────────────────────
+    // +1 whenever any display connects or becomes available (every join), so fonts are re-sent.
+    uint32_t linkEpoch() const override { return _linkEpoch; }
+
     void onConnected(std::function<void()> cb) override              { _onConnected = cb; }
     void onDisconnected(std::function<void()> cb) override           { _onDisconnected = cb; }
     void onDisplayAvailable(std::function<void(bool)> cb) override   { _onAvailable = cb; }
@@ -358,6 +361,7 @@ private:
     void entryConnected(uint8_t i)
     {
         _e[i].connected = true;
+        _linkEpoch = _linkEpoch + 1;
         if (_onConnected) _onConnected();
     }
 
@@ -389,6 +393,7 @@ private:
             _e[i].available = on;
             if (on) {
                 fire = true;                          // every join: repaint all
+                _linkEpoch = _linkEpoch + 1;          // ...and send fonts again
                 _e[i].known = false;                  // ask again: it may be a different display
                 _e[i].queryPending = true;
             } else {
@@ -505,6 +510,7 @@ private:
     uint32_t _lastRedrawMs = 0;
     bool     _haveRedraw   = false;
     volatile uint32_t _stallDrops = 0;
+    volatile uint32_t _linkEpoch  = 0;
 
     std::function<void()>     _onConnected;
     std::function<void()>     _onDisconnected;

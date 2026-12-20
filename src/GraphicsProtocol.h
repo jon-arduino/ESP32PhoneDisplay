@@ -79,8 +79,10 @@ enum GfxCommand : uint8_t
     GFX_CMD_SET_TEXT_SIZE     = 0x53,
     GFX_CMD_SET_TEXT_WRAP     = 0x54,
     GFX_CMD_CP437             = 0x55,
-    GFX_CMD_SET_FONT          = 0x56,
+    GFX_CMD_SET_FONT          = 0x56,  // fontId(2): 0 = built-in font, 1..GFX_FONT_SLOTS = a sent font
     GFX_CMD_WRITE_CHAR        = 0x57,
+    GFX_CMD_FONT_DEFINE       = 0x58,  // start sending a GFXfont into a slot (GfxFontDefinePayload)
+    GFX_CMD_FONT_CHUNK        = 0x59,  // part of that font's data (GfxFontChunkPayload + bytes)
 
     // Optional / future
     GFX_CMD_GET_TEXT_BOUNDS   = 0x60,
@@ -145,6 +147,30 @@ struct GFX_PACKED GfxSetTextSizePayload    { uint8_t size; };
 struct GFX_PACKED GfxSetTextWrapPayload    { uint8_t wrap; };
 struct GFX_PACKED GfxCp437Payload          { uint8_t enable; };
 struct GFX_PACKED GfxSetFontPayload        { uint16_t fontId; };
+
+// ── Fonts sent by the ESP (0x58 / 0x59) ─────────────────────────────────────────
+// setFont(font) sends the font to the displays the first time it is used on a connection, then
+// selects it with SET_FONT.  Font data is the glyph table, glyphCount records of 7 packed bytes
+// (bitmapOffset u16 LE, width, height, xAdvance, xOffset i8, yOffset i8), followed by bitmapBytes
+// of glyph bitmaps, exactly as in the GFXfont.  FONT_CHUNK carries it in pieces of at most
+// GFX_FONT_CHUNK_BYTES; offset counts from the start of the glyph table.  A display uses the font
+// only once every byte has arrived (and the fingerprint matches); until then it uses the built-in font.
+// SET_FONT fontId: 0 = built-in font, 1..GFX_FONT_SLOTS = slot.  Bit 15 set = "restore": select the
+// font WITHOUT Adafruit_GFX's 6-pixel baseline move (the library re-selects the font this way after
+// a display reconnects, when the display has not seen the original setFont()).
+#define GFX_FONT_SLOTS        8
+#define GFX_FONT_CHUNK_BYTES  1024
+#define GFX_FONT_ID_RESTORE   0x8000
+struct GFX_PACKED GfxFontDefinePayload {
+    uint8_t  slot;         // 1..GFX_FONT_SLOTS
+    uint32_t fingerprint;  // CRC-32 of first, last, yAdvance and the packed glyph table
+    uint16_t first;        // GFXfont.first
+    uint16_t last;         // GFXfont.last
+    uint8_t  yAdvance;     // GFXfont.yAdvance
+    uint16_t glyphCount;   // last - first + 1
+    uint32_t bitmapBytes;  // length of the glyph bitmaps
+};
+struct GFX_PACKED GfxFontChunkPayload    { uint8_t slot; uint32_t offset; /* bytes follow */ };
 struct GFX_PACKED GfxWriteCharPayload      { uint8_t c; };
 struct GFX_PACKED GfxGetTextBoundsPayload  { int16_t x; int16_t y; /* text bytes follow */ };
 

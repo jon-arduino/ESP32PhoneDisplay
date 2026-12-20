@@ -115,6 +115,7 @@ public:
     // ── Callbacks ─────────────────────────────────────────────────────────────
     void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
     void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }
+    uint32_t linkEpoch() const override { return _linkEpoch; }   // +1 per connection
     void onFirstPong   (std::function<void()> cb)         { _ping.onFirstPong(cb); }
     void onRtt         (std::function<void(uint32_t)> cb) { _ping.onRtt(cb); }
     void onKey          (std::function<void(uint8_t)> cb) override { _bc.onKey(cb); }
@@ -171,6 +172,7 @@ private:
     // ── TCP ───────────────────────────────────────────────────────────────────
     volatile bool     _holdOff        = false;   // dropLink(): refuse connections until...
     volatile uint32_t _holdOffUntilMs = 0;       // ...this millis() deadline
+    volatile uint32_t _linkEpoch      = 0;       // linkEpoch(): bumped on every client connect
 
     AsyncServer *_server = nullptr;
     AsyncClient *_client = nullptr;

@@ -59,7 +59,7 @@ static constexpr uint32_t GFX_CAP_BITMAP_RGB  = 1u << 1;   // 0x43..0x45
 static constexpr uint32_t GFX_CAP_TOUCH       = 1u << 2;
 static constexpr uint32_t GFX_CAP_KEYS        = 1u << 3;   // toolbar buttons / keys
 static constexpr uint32_t GFX_CAP_TITLE       = 1u << 4;
-static constexpr uint32_t GFX_CAP_FONTS       = 1u << 5;   // custom GFX fonts (issue #5)
+static constexpr uint32_t GFX_CAP_FONTS       = 1u << 5;   // GFXfonts sent by the ESP (0x56, 0x58, 0x59)
 static constexpr uint32_t GFX_CAP_UTF8        = 1u << 6;   // UTF-8 text (issue #6)
 static constexpr uint32_t GFX_CAP_ACKED_STREAM = 1u << 7;  // link protocol 1.1
 // What the shipped apps do today:
