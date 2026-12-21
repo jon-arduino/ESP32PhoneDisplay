@@ -114,6 +114,9 @@ public:
         t.onPixelReply([this, i](uint8_t, uint8_t cmd, const uint8_t *p, size_t n) {
             if (_onPixel) _onPixel(i, cmd, p, n);              // source = entry number
         });
+        t.onFontReply([this, i](uint8_t, const uint8_t *p, size_t n) {
+            if (_onFontReply) _onFontReply(i, p, n);            // source = entry number
+        });
         return true;
     }
 
@@ -204,6 +207,16 @@ public:
         return c;
     }
 
+    // Font cache questions go to every connected remote display (the attached TFT draws fonts
+    // directly and is never asked).  source = entry number.
+    uint32_t replySources() const override
+    {
+        uint32_t m = 0;
+        for (uint8_t i = 0; i < _n; i++) if (_e[i].t->canSend()) m |= 1u << i;
+        return m;
+    }
+    uint32_t sourceCaps(uint8_t source) const override { return entryCaps(source); }
+
     // ── GraphicsTransport ─────────────────────────────────────────────────────
     bool canSend() const override
     {
@@ -285,6 +298,9 @@ public:
     // takes the first display that answers a request and ignores the others.  The attached TFT
     // cannot be read back.
     void onPixelReply(PixelReplyFn cb) override { _onPixel = cb; }
+
+    // Font cache answers from every display, tagged with the entry number.
+    void onFontReply(FontReplyFn cb) override { _onFontReply = cb; }
 
 private:
     struct Entry {
@@ -526,4 +542,5 @@ private:
     std::function<void(uint8_t)> _onKey;
     std::function<void(uint8_t, int16_t, int16_t, uint8_t)> _onTouch;
     PixelReplyFn _onPixel;
+    FontReplyFn  _onFontReply;
 };

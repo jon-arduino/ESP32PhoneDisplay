@@ -60,6 +60,11 @@ static constexpr uint8_t BC_PIXEL_NO_SURFACE  = 1;   // display has no picture y
 static constexpr uint8_t BC_PIXEL_BAD_RECT    = 2;   // empty or too big a rectangle
 static constexpr uint16_t GFX_READBACK_CHUNK_PIXELS = 240;   // most pixels in one PIXEL_DATA frame
 
+// Reply to GFX_CMD_FONT_QUERY (GraphicsProtocol.h).  Payload 2 bytes: id(u8, echoed) have(u8):
+// bit k set = the display keeps the font of item k and has put it in that item's slot.
+static constexpr uint8_t BC_CMD_FONT_HAVE = 0xE6;
+static constexpr uint8_t BC_FONT_HAVE_PAYLOAD_LEN = 2;
+
 // ── Link protocol level and capability bits ──────────────────────────────────
 //  Level is major<<8 | minor.  1.0 = the protocol as shipped; 1.1 will add the
 //  acked stream and resume.  Capability bits say what a display can do.  Unused
@@ -76,6 +81,7 @@ static constexpr uint32_t GFX_CAP_FONTS       = 1u << 5;   // GFXfonts sent by t
 static constexpr uint32_t GFX_CAP_UTF8        = 1u << 6;   // UTF-8 text (issue #6)
 static constexpr uint32_t GFX_CAP_ACKED_STREAM = 1u << 7;  // link protocol 1.1
 static constexpr uint32_t GFX_CAP_READBACK    = 1u << 8;   // answers READ_CHECKSUM / READ_PIXELS (0x0C, 0x0D)
+static constexpr uint32_t GFX_CAP_FONT_CACHE  = 1u << 9;   // keeps sent fonts, answers FONT_QUERY (0x5C)
 // What the shipped apps do today:
 static constexpr uint32_t GFX_CAPS_BASELINE = 0x1F;
 // "Unknown: do not restrict anything" (no display has answered).

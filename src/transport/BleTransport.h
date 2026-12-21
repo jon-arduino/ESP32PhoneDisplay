@@ -87,6 +87,10 @@ public:
     void onPixelReply(PixelReplyFn cb) override {
         _bc.onPixelReply([cb](uint8_t cmd, const uint8_t *p, size_t n) { if (cb) cb(0, cmd, p, n); });
     }
+    void onFontReply(FontReplyFn cb) override {
+        _bc.onFontReply([cb](const uint8_t *p, size_t n) { if (cb) cb(0, p, n); });
+    }
+    uint32_t replySources() const override { return canSend() ? 1u : 0u; }   // one phone, source 0
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _bc.onTouch(cb); }
     void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
     void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }

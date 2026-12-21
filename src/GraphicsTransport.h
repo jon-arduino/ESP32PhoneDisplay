@@ -91,6 +91,20 @@ public:
     using PixelReplyFn = std::function<void(uint8_t source, uint8_t cmd, const uint8_t *payload, size_t len)>;
     virtual void onPixelReply(PixelReplyFn cb) {}
 
+    // Font cache answers (BC_CMD_FONT_HAVE, see Protocol.h), used by ESP32PhoneDisplay::setFont().
+    // source tells displays apart when there are several (MultiTransport passes its entry number,
+    // DualTransport 0 = BLE and 1 = WiFi, others 0).  Runs in the receive task; the payload is
+    // only valid during the call.  Default: no back channel.
+    using FontReplyFn = std::function<void(uint8_t source, const uint8_t *payload, size_t len)>;
+    virtual void onFontReply(FontReplyFn cb) {}
+
+    // The displays that can answer a question right now, one bit per source (bit n = source n),
+    // and what each one declared in its version answer (GFX_CAPS_UNKNOWN until it answers).
+    // setFont() asks these displays which fonts they already keep, and waits for each of them.
+    // Default 0: no back channel, so fonts are always sent (as before).
+    virtual uint32_t replySources() const                 { return 0; }
+    virtual uint32_t sourceCaps(uint8_t source) const     { (void)source; return caps(); }
+
     // Changes every time a display connects or joins.  ESP32PhoneDisplay sends a font again
     // after a change, because the new display has not got it.  0 (default) = not tracked: the
     // library then only notices a reconnect when canSend() goes false and true again.

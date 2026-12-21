@@ -126,6 +126,11 @@ public:
         _bc.onPixelReply([cb](uint8_t cmd, const uint8_t *p, size_t n) { if (cb) cb(0, cmd, p, n); });
     }
 
+    void onFontReply(FontReplyFn cb) override {
+        _bc.onFontReply([cb](const uint8_t *p, size_t n) { if (cb) cb(0, p, n); });
+    }
+    uint32_t replySources() const override { return canSend() ? 1u : 0u; }   // one phone, source 0
+
     // ── SoftAP switch ─────────────────────────────────────────────────────────
     void switchToSoftAP();
 

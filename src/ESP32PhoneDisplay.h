@@ -136,14 +136,37 @@ public:
     void setTextSize(uint8_t size);
     void setTextWrap(bool wrap);
     void cp437(bool enable = true);
-    // Any GFXfont, Adafruit's or your own: the first time a font is used on a connection it is
-    // sent to the phone or browser (a few KB, once), then selected.  It is sent again after a
-    // display reconnects or joins.  The TFT draws it directly, as always.
+    // Any GFXfont, Adafruit's or your own.  The first time a font is used on a connection the
+    // library asks the phone or browser whether it already keeps that font (an app with
+    // GFX_CAP_FONT_CACHE keeps every font it was ever sent, across launches).  If it does, nothing
+    // more is sent; if not, the font is sent (a few KB, once) and the app keeps it from then on.
+    // After a display reconnects or joins, the same happens again.  The TFT draws it directly.
+    // Asking waits for the answer: one round trip on the link, and at most setFontAskTimeout() for
+    // an app that never answers (then the font is simply sent).  Call
+    // setFont() from the sketch task (loop()), never from a transport callback.
     void setFont(const GFXfont *font);
 
-    // CRC-32 of a GFXfont's first, last, yAdvance and glyph table (7 packed bytes per glyph).
-    // Displays use it to check and cache sent fonts.
+    // Longest wait for the displays to answer the font question (default 1000 ms).  A display that
+    // does not answer in time is not asked again until the next reconnect; its fonts are sent.
+    // 0 = never ask: send every font on each connection, as without a font cache.
+    void     setFontAskTimeout(uint32_t ms) { _fontAskMs = ms; }
+    uint32_t fontAskTimeout() const         { return _fontAskMs; }
+
+    // CRC-32 (zlib) of a GFXfont's first (u16 LE), last (u16 LE), yAdvance (u8), glyph table
+    // (7 packed bytes per glyph) and glyph bitmaps.  It names the font: displays check sent fonts
+    // with it and keep them by it.
     static uint32_t fontFingerprint(const GFXfont *font);
+
+    // What setFont() did so far, for tests and Serial logs.
+    struct FontStats {
+        uint32_t asked    = 0;   // font questions sent
+        uint32_t kept     = 0;   // fonts the displays already kept (cache hits: nothing sent)
+        uint32_t sent     = 0;   // fonts sent (cache misses, or no cache)
+        uint32_t timeouts = 0;   // questions some display did not answer in time
+        uint32_t bytes    = 0;   // font data bytes sent
+    };
+    FontStats fontStats() const { return _fontStats; }
+    void      resetFontStats()  { _fontStats = FontStats{}; }
 
     // What the connected display(s) declared (needs MultiTransport; see GFX_CAP_* in
     // Protocol.h).  protocolLevel() is major<<8|minor (0x0100 = 1.0).  displayCaps() is
@@ -209,18 +232,36 @@ private:
     bool            _cp437    = false;
     const GFXfont  *_font     = nullptr;
 
-    // Fonts sent to the displays (see setFont()).
+    // Fonts in the displays' slots (see setFont()).  What the displays hold is known for one
+    // fontEpoch() only: after a (re)connect every slot is FONT_UNKNOWN again.
+    enum : uint8_t { FONT_UNKNOWN = 0, FONT_PRESENT = 1, FONT_MISSING = 2 };
     struct FontSlot {
         const GFXfont *font  = nullptr;
         uint32_t       fp    = 0;
-        uint32_t       epoch = 0;      // fontEpoch() when it was last sent
-        bool           sent  = false;
+        uint32_t       epoch = 0;      // fontEpoch() that state belongs to
+        uint8_t        state = FONT_UNKNOWN;
     };
     FontSlot  _fontSlots[GFX_FONT_SLOTS];
     uint8_t   _fontNext  = 0;          // next slot to reuse when all are taken
     int8_t    _fontSlot  = -1;         // slot of the font in use, -1 = built-in font
     uint32_t  _downEpoch = 0;          // reconnects seen through canSend()
     bool      _linkDown  = true;
+    uint32_t  _fontAskMs = 1000;
+    uint32_t  _deafEpoch = 0;          // fontEpoch() in which a display did not answer...
+    bool      _deaf      = false;      // ...so fonts are sent without asking until the next one
+    FontStats _fontStats;
+
+    // A font question waiting for its answers.  Written by the receive task under _askLock.
+    struct FontAsk {
+        bool     active   = false;
+        uint8_t  id       = 0;
+        uint32_t answered = 0;         // sources that answered
+        uint8_t  have     = 0xFF;      // AND of their answers
+    };
+    FontAsk    _ask;
+    std::mutex _askLock;
+    uint8_t    _askId     = 0;
+    bool       _askHooked = false;
 
     // Pixel readback in progress (see readPixels()).  Written by the receive task under _rdLock.
     struct ReadState {
@@ -246,7 +287,12 @@ private:
 
     uint32_t fontEpoch();
     int      fontSlotFor(const GFXfont *font);
+    uint8_t  fontState(int slot, uint32_t epoch) const;
     bool     fontStale(int slot);
+    bool     ensureFont(int slot);
+    void     askFonts(uint32_t epoch);
+    uint32_t askableSources() const;
+    void     fontReply(uint8_t source, const uint8_t *p, size_t n);
     void     sendFont(int slot);
 
     void sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen);
