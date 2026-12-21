@@ -204,6 +204,29 @@ public:
     static uint32_t pixelChecksum(const uint16_t *pixels, size_t count);
     static uint32_t pixelChecksum(GFXcanvas16 &canvas, int16_t x, int16_t y, int16_t w, int16_t h);
 
+    // ── Screen capture, for bug reports and docs ──────────────────────────────
+    // captureScreen() reads the phone's picture (or a rectangle of it) and prints it to out,
+    // usually Serial, as plain text lines that start with "GFXCAP".  Save the Serial output to a
+    // file and run  python3 extras/tools/capture2png.py log.txt  to get <label>.png.  The other
+    // lines in the log are skipped, so the capture can sit among the sketch's own prints.
+    //
+    // It reads a few rows at a time (about 4 KB of RAM whatever the size, so no PSRAM is needed)
+    // and prints each row as it arrives.  w or h 0 = up to the right or bottom edge, so
+    // captureScreen(Serial) is the whole screen.  label names the PNG (letters, digits, - and _;
+    // anything else becomes _).  At the end it asks the phone for the rectangle's checksum: the
+    // END line says CHANGED if the picture changed while it was being read.  Time: a 320x240
+    // screen is 150 KB, so a few seconds over BLE plus about 17 s of Serial at 115200 baud (raise
+    // the baud rate to go faster).  Returns false if a read fails; the END line then says FAILED
+    // and capture2png.py still writes the rows that arrived.  Needs GFX_CAP_READBACK.
+    bool captureScreen(Print &out, const char *label = nullptr,
+                       int16_t x = 0, int16_t y = 0, int16_t w = 0, int16_t h = 0,
+                       uint32_t timeoutMs = 3000);
+
+    // The same text for a GFXcanvas16, e.g. what a self-test expected to see, so it can be put
+    // beside the phone's capture.  Uses the canvas rotation; pixels outside the canvas are 0.
+    static void captureCanvas(Print &out, GFXcanvas16 &canvas, const char *label = nullptr,
+                              int16_t x = 0, int16_t y = 0, int16_t w = 0, int16_t h = 0);
+
     // Print interface — called by print()/println()
     size_t write(uint8_t c) override;
 

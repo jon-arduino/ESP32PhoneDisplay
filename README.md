@@ -171,6 +171,21 @@ void setFont(const GFXfont *font);   // any GFXfont; the app keeps it after the 
 void cp437(bool enable = true);
 ```
 
+`setFont()` takes any GFXfont, Adafruit's or one made with fontconvert, and the phone draws it
+pixel for pixel like a TFT. The app ships with no fonts: the first time a sketch uses a font on a
+connection, the library asks the phone whether it already keeps that font and sends it only if
+not (FreeSans 9pt is about 1.8 KB). The app keeps every font it receives across launches, so each
+font crosses the link once per phone, and a reconnect costs one short question.
+
+```cpp
+void setFontAskTimeout(uint32_t ms);   // longest wait for the phone's answer (default 1000, 0 = never ask)
+FontStats fontStats() const;           // fonts asked about, kept by the phone, sent, and bytes sent
+```
+
+Call `setFont()` from `loop()`, not from a transport callback, because it may wait for the
+answer. Apps without fonts get the built-in font, as before. The web page (WiFi browser viewer)
+does not draw sent fonts yet. See `examples/BLE_TftFontTest`.
+
 #### Colors
 
 Colors are 16-bit RGB565, same as Adafruit_GFX:
@@ -202,6 +217,31 @@ static uint32_t pixelChecksum(const uint16_t *pixels, size_t count);
 `readChecksum()` is cheap enough to run after every test page; `readPixels()` returns 2 bytes a
 pixel, so read only the part that differs. Both flush first and wait for the answer. See
 `examples/BLE_SelfTest`, which draws pages into a canvas and on the phone and compares them.
+
+#### Screen capture to PNG
+
+For bug reports and docs. `captureScreen()` reads the phone's picture back a few rows at a time
+(about 4 KB of RAM, no PSRAM needed) and prints it to a `Print`, usually `Serial`, as text lines
+that start with `GFXCAP`. Save the Serial output and turn it into PNGs on your computer with
+`extras/tools/capture2png.py`, which needs only Python 3 and skips every other line in the log.
+
+```cpp
+bool captureScreen(Print &out, const char *label = nullptr,
+                   int16_t x = 0, int16_t y = 0, int16_t w = 0, int16_t h = 0,   // 0 = to the edge
+                   uint32_t timeoutMs = 3000);
+static void captureCanvas(Print &out, GFXcanvas16 &canvas, const char *label = nullptr,
+                          int16_t x = 0, int16_t y = 0, int16_t w = 0, int16_t h = 0);
+```
+
+```
+python3 extras/tools/capture2png.py log.txt --scale 2      # writes <label>.png for each capture
+python3 extras/tools/capture2png.py --port /dev/ttyUSB0    # or read the board directly (pyserial)
+```
+
+The script checks that every row arrived and that the checksum matches. A 320x240 screen is
+150 KB of pixels: a few seconds over BLE and about 17 s of Serial at 115200 baud. See
+`examples/BLE_ScreenCapture`; `BLE_SelfTest` uses it to print the area of a failing page twice,
+as the phone shows it and as expected.
 
 ---
 
@@ -658,6 +698,8 @@ void loop() {
 | `Phone_Bitmaps`, `Phone_Bitmaps_bt` | WiFi / BLE | 1-bit, RGB565 and grayscale bitmaps |
 | `BLE_protocol_diagnostic` | BLE | Protocol smoke test and back-channel counters |
 | `BLE_SelfTest` | BLE | Regression test: draws pages on the phone and into a `GFXcanvas16`, reads the phone's pixels back and prints PASS/FAIL per page |
+| `BLE_TftFontTest` | BLE + TFT | GFXfonts on a TFT and the phone side by side, with font cache counts |
+| `BLE_ScreenCapture` | BLE | Prints the phone's screen, or a rectangle of it, to Serial; `extras/tools/capture2png.py` makes a PNG |
 | `CustomTransport` | Custom | Shows how to implement GraphicsTransport |
 
 ---

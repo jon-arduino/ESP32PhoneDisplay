@@ -16,9 +16,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `ESP32PhoneDisplay::fontStats()`: fonts asked about, kept by the displays, sent, and bytes sent.
 - `GraphicsTransport::onFontReply()`, `replySources()` and `sourceCaps()`, implemented by BLE, WiFi, `DualTransport` and `MultiTransport`. Custom transports need not implement them.
 - Host tests in `extras/hosttest` (`make test`): every Adafruit font rebuilt byte for byte, cache misses and hits, and two phones on `MultiTransport`.
+- Screen capture: `captureScreen(out, label, x, y, w, h)` reads the phone's picture back in bands of about 4 KB (no PSRAM needed) and prints it as `GFXCAP` text lines; `captureCanvas()` prints a `GFXcanvas16` the same way. `extras/tools/capture2png.py` (Python 3 only) turns a Serial log into PNG files and checks every row and the CRC; it can also read a serial port directly with pyserial. The END line says `CHANGED` if something drew during the capture.
+- Example `BLE_ScreenCapture`: capture the whole screen or a rectangle from the toolbar or Serial.
+- `BLE_SelfTest` prints captures of a failing page's differing area, from the phone and from the canvas (`CAPTURE_ON_FAIL`).
+- Host test `readback_test`: checksums, pixels, refusals, timeouts and captures against a fake phone, then the captures through `capture2png.py` to PNG, checked pixel for pixel.
 
 ### Changed
 - `SET_FONT` fontId is now 0 = built-in font or 1..8 = a sent font slot (was 1 for any font, which no display could draw). Bit 15 means "select without the 6-pixel baseline move" and is used when the library re-selects a font after a reconnect.
+
+### Fixed
+- `extras/hosttest/Makefile` failed on the first run after cloning Adafruit-GFX-Library, which now keeps its sources in `src/`.
 
 ## [1.2.0] - 2026-12-12
 
