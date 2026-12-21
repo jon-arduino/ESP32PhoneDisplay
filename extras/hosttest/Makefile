@@ -6,9 +6,13 @@
 # font_cache_test: fonts sent by setFont(), and the app's font cache (FONT_QUERY): every Adafruit
 # font rebuilt byte for byte, cache misses and hits across reconnects, apps without a cache,
 # transports without a back channel, more fonts than slots, and two phones on MultiTransport.
+#
+# readback_test: readChecksum(), readPixels(), captureScreen() and captureCanvas() against a fake
+# phone; then extras/tools/capture2png.py turns the captures into PNGs and check_png.py checks
+# every pixel of them.
 
 ADAFRUIT_GFX ?= .deps/Adafruit-GFX-Library
-GFX_SRC      := $(if $(wildcard $(ADAFRUIT_GFX)/src/Adafruit_GFX.h),$(ADAFRUIT_GFX)/src,$(ADAFRUIT_GFX))
+GFX_SRC      = $(if $(wildcard $(ADAFRUIT_GFX)/src/Adafruit_GFX.h),$(ADAFRUIT_GFX)/src,$(ADAFRUIT_GFX))
 CXX          ?= g++
 CXXFLAGS     ?= -std=c++17 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable
 LIB          := ../../src
@@ -29,8 +33,17 @@ $(BUILD)/font_cache_test: font_cache_test.cpp $(BUILD)/AllFonts.h $(wildcard $(L
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ font_cache_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
 	    $(GFX_SRC)/Adafruit_GFX.cpp -lpthread
 
-test: $(BUILD)/font_cache_test
+$(BUILD)/readback_test: readback_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp $(LIB)/transport/*.h) | $(ADAFRUIT_GFX)/src/Adafruit_GFX.h
+	mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ readback_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
+	    $(GFX_SRC)/Adafruit_GFX.cpp -lpthread
+
+test: $(BUILD)/font_cache_test $(BUILD)/readback_test
 	./$(BUILD)/font_cache_test
+	./$(BUILD)/readback_test
+	rm -rf $(BUILD)/png
+	python3 ../tools/capture2png.py $(BUILD)/captures.txt -o $(BUILD)/png
+	python3 check_png.py $(BUILD)/png $(BUILD) phone canvas corner_area_ rot1
 
 clean:
 	rm -rf $(BUILD)
