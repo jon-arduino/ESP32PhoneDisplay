@@ -59,6 +59,10 @@ public:
     // and capability bits (GFX_CAP_*).
     void onVersion(std::function<void(uint8_t major, uint8_t minor, uint32_t caps)> cb) { _versionCallback = cb; }
 
+    // Called when the display answers GFX_CMD_FONT_QUERY: the raw payload, id(u8) have(u8)
+    // (see BC_CMD_FONT_HAVE).  The payload is only valid during the call.
+    void onFontReply(std::function<void(const uint8_t *payload, size_t len)> cb) { _fontCallback = cb; }
+
     // Called for touch events. cmd = BC_CMD_TOUCH_DOWN / TOUCH_MOVE / TOUCH_UP.
     // x, y are virtual display coordinates (0,0)–(displayW-1, displayH-1).
     // x and y are 0 for TOUCH_UP.
@@ -84,6 +88,7 @@ public:
         uint32_t overruns    = 0;   // buffer overrun resets
         uint32_t invalidFrames = 0; // invalid frameLen resets
         uint32_t versionReplies = 0; // BC_CMD_VERSION received
+        uint32_t fontReplies    = 0; // BC_CMD_FONT_HAVE received
         uint32_t unknownCmds = 0;   // unrecognised command bytes
     };
     Stats    getStats() const  { return _stats; }
@@ -100,6 +105,7 @@ private:
     std::function<void(bool)>                                _onDisplayAvailable;
     std::function<void(uint8_t, uint8_t, uint32_t)>          _versionCallback;
     std::function<void(uint8_t, int16_t, int16_t, uint8_t)>  _touchCallback;
+    std::function<void(const uint8_t *, size_t)>             _fontCallback;
 
     Stats _stats;
     void dispatch(uint8_t cmd, const uint8_t *payload, size_t payloadLen);

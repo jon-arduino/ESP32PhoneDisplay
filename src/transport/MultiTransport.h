@@ -111,6 +111,9 @@ public:
         t.onVersion([this, i](uint8_t major, uint8_t minor, uint32_t c) { entryVersion(i, major, minor, c); });
         t.onKey([this, i](uint8_t k)   { entryKey(i, k); });
         t.onTouch([this, i](uint8_t c, int16_t x, int16_t y, uint8_t z) { entryTouch(i, c, x, y, z); });
+        t.onFontReply([this, i](uint8_t, const uint8_t *p, size_t n) {
+            if (_onFontReply) _onFontReply(i, p, n);            // source = entry number
+        });
         return true;
     }
 
@@ -201,6 +204,16 @@ public:
         return c;
     }
 
+    // Font cache questions go to every connected remote display (the attached TFT draws fonts
+    // directly and is never asked).  source = entry number.
+    uint32_t replySources() const override
+    {
+        uint32_t m = 0;
+        for (uint8_t i = 0; i < _n; i++) if (_e[i].t->canSend()) m |= 1u << i;
+        return m;
+    }
+    uint32_t sourceCaps(uint8_t source) const override { return entryCaps(source); }
+
     // ── GraphicsTransport ─────────────────────────────────────────────────────
     bool canSend() const override
     {
@@ -278,6 +291,8 @@ public:
     void onRedrawRequest(std::function<void()> cb) override          { _onRedraw = cb; }
     void onKey(std::function<void(uint8_t)> cb) override             { _onKey = cb; }
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _onTouch = cb; }
+    // Font cache answers from every display, tagged with the entry number.
+    void onFontReply(FontReplyFn cb) override { _onFontReply = cb; }
 
 private:
     struct Entry {
@@ -518,4 +533,5 @@ private:
     std::function<void()>     _onRedraw;
     std::function<void(uint8_t)> _onKey;
     std::function<void(uint8_t, int16_t, int16_t, uint8_t)> _onTouch;
+    FontReplyFn _onFontReply;
 };

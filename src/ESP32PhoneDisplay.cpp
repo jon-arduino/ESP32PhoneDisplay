@@ -40,7 +40,8 @@ static uint32_t capForCmd(uint8_t cmd)
     if (cmd >= GFX_CMD_DRAW_BITMAP     && cmd <= GFX_CMD_DRAW_BITMAP_FG)  return GFX_CAP_BITMAP_1BIT;
     if (cmd >= GFX_CMD_DRAW_RGB_BITMAP && cmd <= GFX_CMD_DRAW_GRAY_BITMAP) return GFX_CAP_BITMAP_RGB;
     switch (cmd) {
-        case GFX_CMD_SET_FONT: case GFX_CMD_FONT_DEFINE: case GFX_CMD_FONT_CHUNK: return GFX_CAP_FONTS;
+        case GFX_CMD_SET_FONT: case GFX_CMD_FONT_DEFINE: case GFX_CMD_FONT_CHUNK:
+        case GFX_CMD_FONT_QUERY:                                       return GFX_CAP_FONTS;
         case GFX_CMD_SET_TITLE:                                        return GFX_CAP_TITLE;
         case GFX_CMD_CLEAR_BUTTONS: case GFX_CMD_ADD_BUTTON:           return GFX_CAP_KEYS;
         case GFX_CMD_TOUCH_BEGIN: case GFX_CMD_TOUCH_END: case GFX_CMD_TOUCH_DELAY: return GFX_CAP_TOUCH;
@@ -484,7 +485,7 @@ void ESP32PhoneDisplay::setFont(const GFXfont *font)
     uint16_t id = 0;
     if (font) {
         _fontSlot = (int8_t)fontSlotFor(font);
-        if (fontStale(_fontSlot)) sendFont(_fontSlot);
+        ensureFont(_fontSlot);
         id = (uint16_t)(_fontSlot + 1);
     } else {
         _fontSlot = -1;
@@ -498,8 +499,12 @@ void ESP32PhoneDisplay::setFont(const GFXfont *font)
 //
 // GFXfont data is read directly (ESP32 has no separate PROGMEM space, as in _charBoundsNative).
 // The ESP holds every font the sketch uses (the TFT needs it), so the phone and the browser get it
-// from here: nothing is built into the app or the web page, and no sketch grows.  A font is sent
-// once per connection, in GFX_FONT_CHUNK_BYTES pieces, the first time setFont() or write() needs it.
+// from here: nothing is built into the app or the web page, and no sketch grows.
+//
+// The first time a font is needed on a connection, the library asks the displays whether they
+// already keep it (FONT_QUERY; apps with GFX_CAP_FONT_CACHE keep every font they receive, by
+// fingerprint, across launches).  A display that keeps it puts it in the slot at once.  Only when
+// some display lacks it is the font sent, in GFX_FONT_CHUNK_BYTES pieces.
 
 // Changes whenever a display (re)connects.  linkEpoch() comes from the transport; transports that
 // do not track it (custom ones) are covered by watching canSend() go false and true again.
@@ -514,6 +519,18 @@ static void crcAdd(uint32_t &crc, uint8_t b)
 {
     crc ^= b;
     for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+}
+
+// GFXfont does not store the bitmap length: it ends with the furthest glyph.
+static uint32_t fontBitmapBytes(const GFXfont *f)
+{
+    uint32_t len = 0;
+    const GFXglyph *g = f->glyph;
+    for (uint32_t i = 0; f->last >= f->first && i <= (uint32_t)(f->last - f->first); i++) {
+        uint32_t end = g[i].bitmapOffset + ((uint32_t)g[i].width * g[i].height + 7) / 8;
+        if (end > len) len = end;
+    }
+    return len;
 }
 
 uint32_t ESP32PhoneDisplay::fontFingerprint(const GFXfont *f)
@@ -534,12 +551,14 @@ uint32_t ESP32PhoneDisplay::fontFingerprint(const GFXfont *f)
         crcAdd(crc, (uint8_t)g[i].xOffset);
         crcAdd(crc, (uint8_t)g[i].yOffset);
     }
+    const uint8_t *bm = f->bitmap;
+    for (uint32_t i = 0, n = fontBitmapBytes(f); i < n; i++) crcAdd(crc, bm[i]);
     return ~crc;
 }
 
 // The slot for a font: the same pointer, else the same contents (each .cpp that includes a font
 // header has its own copy of it), else a free slot, else the next one round robin (never the one in
-// use).  Reusing a slot only means that font is sent again if it comes back.
+// use).  Reusing a slot only means that font is asked about (or sent) again if it comes back.
 int ESP32PhoneDisplay::fontSlotFor(const GFXfont *font)
 {
     for (int i = 0; i < GFX_FONT_SLOTS; i++) if (_fontSlots[i].font == font) return i;
@@ -560,14 +579,135 @@ int ESP32PhoneDisplay::fontSlotFor(const GFXfont *font)
     return s;
 }
 
-// True when the displays may not have this slot's font: never sent, or a display has (re)connected
-// since.  False while nothing is connected (there is no one to send it to).
+uint8_t ESP32PhoneDisplay::fontState(int slot, uint32_t epoch) const
+{
+    const FontSlot &s = _fontSlots[slot];
+    return (s.font && s.epoch == epoch) ? s.state : (uint8_t)FONT_UNKNOWN;
+}
+
+// True when the displays may not have this slot's font: never sent or found, or a display has
+// (re)connected since.  False while nothing is connected (there is no one to send it to).
 bool ESP32PhoneDisplay::fontStale(int slot)
 {
     if (slot < 0) return false;
     uint32_t e = fontEpoch();
     if (!_transport.canSend()) return false;
-    return !_fontSlots[slot].sent || _fontSlots[slot].epoch != e;
+    return fontState(slot, e) != FONT_PRESENT;
+}
+
+// Make sure every display has the slot's font: ask first (once per connection), send if needed.
+// Returns true if anything went to the displays.
+bool ESP32PhoneDisplay::ensureFont(int slot)
+{
+    if (!fontStale(slot)) return false;
+    uint32_t e = fontEpoch();
+    if (fontState(slot, e) == FONT_UNKNOWN) askFonts(e);
+    if (fontState(slot, e) != FONT_PRESENT) sendFont(slot);
+    return true;
+}
+
+// Sources worth asking: connected, with a back channel, and not known to lack a font cache.
+uint32_t ESP32PhoneDisplay::askableSources() const
+{
+    uint32_t all = _transport.replySources(), m = 0;
+    for (uint8_t i = 0; i < 32; i++) {
+        if (!(all & (1u << i))) continue;
+        uint32_t c = _transport.sourceCaps(i);
+        if (c == GFX_CAPS_UNKNOWN || (c & GFX_CAP_FONT_CACHE)) m |= 1u << i;
+    }
+    return m;
+}
+
+// Runs in the transport's receive task.
+void ESP32PhoneDisplay::fontReply(uint8_t source, const uint8_t *p, size_t n)
+{
+    std::lock_guard<std::mutex> g(_askLock);
+    if (!_ask.active || n < BC_FONT_HAVE_PAYLOAD_LEN || p[0] != _ask.id || source >= 32) return;
+    if (_ask.answered & (1u << source)) return;           // answered already
+    _ask.answered |= 1u << source;
+    _ask.have &= p[1];
+}
+
+// Ask the displays which of the slots' fonts they keep, for every slot whose state is not known
+// in this epoch, and mark each slot FONT_PRESENT (all displays keep it, and have put it in the
+// slot) or FONT_MISSING (send it).  Waits for every display that could answer.
+void ESP32PhoneDisplay::askFonts(uint32_t epoch)
+{
+    uint8_t slots[GFX_FONT_SLOTS];
+    uint8_t n = 0;
+    for (int i = 0; i < GFX_FONT_SLOTS; i++)
+        if (_fontSlots[i].font && fontState(i, epoch) == FONT_UNKNOWN) slots[n++] = (uint8_t)i;
+    if (!n) return;
+
+    auto markAll = [&](uint8_t have) {
+        for (uint8_t k = 0; k < n; k++) {
+            FontSlot &s = _fontSlots[slots[k]];
+            s.epoch = epoch;
+            s.state = (have & (1u << k)) ? FONT_PRESENT : FONT_MISSING;
+            if (s.state == FONT_PRESENT) _fontStats.kept++;
+        }
+    };
+
+    // Nobody to ask (no back channel, apps without a font cache, a display that did not answer
+    // earlier on this connection, displays that cannot draw fonts, or asking turned off): every
+    // font is sent.
+    if (!_fontAskMs || (_deaf && _deafEpoch == epoch) || !(_transport.caps() & GFX_CAP_FONTS) ||
+        !askableSources()) { markAll(0); return; }
+
+    if (!_askHooked) {
+        _askHooked = true;
+        _transport.onFontReply([this](uint8_t s, const uint8_t *p, size_t len) { fontReply(s, p, len); });
+    }
+
+    uint8_t buf[sizeof(GfxFontQueryPayload) + GFX_FONT_SLOTS * sizeof(GfxFontQueryItem)];
+    GfxFontQueryPayload h;
+    {
+        std::lock_guard<std::mutex> g(_askLock);
+        if (++_askId == 0) _askId = 1;
+        _ask = FontAsk{};
+        _ask.active = true;
+        _ask.id     = _askId;
+        h = GfxFontQueryPayload{ _askId, n };
+    }
+    memcpy(buf, &h, sizeof(h));
+    for (uint8_t k = 0; k < n; k++) {
+        GfxFontQueryItem it{ (uint8_t)(slots[k] + 1), _fontSlots[slots[k]].fp };
+        memcpy(buf + sizeof(h) + k * sizeof(it), &it, sizeof(it));
+    }
+    sendCommand(GFX_CMD_FONT_QUERY, buf, (uint16_t)(sizeof(h) + n * sizeof(GfxFontQueryItem)));
+    _transport.flush();
+    _fontStats.asked++;
+
+    // Wait until every display that could answer has.  A display whose version answer arrives
+    // meanwhile without GFX_CAP_FONT_CACHE stops being waited for (it lacks every font).
+    const uint32_t t0 = millis();
+    bool timedOut = false;
+    uint32_t answered;
+    uint8_t  have;
+    while (true) {
+        {
+            std::lock_guard<std::mutex> g(_askLock);
+            answered = _ask.answered;
+            have     = _ask.have;
+        }
+        if (!(askableSources() & ~answered)) break;
+        if (millis() - t0 >= _fontAskMs) { timedOut = true; break; }
+        delay(1);
+    }
+    {
+        std::lock_guard<std::mutex> g(_askLock);
+        _ask.active = false;                              // late answers are ignored from here on
+    }
+
+    // A connected display that did not answer (timeout, or no font cache) lacks every font.
+    if (!answered || (_transport.replySources() & ~answered)) have = 0;
+    if (timedOut) {
+        _fontStats.timeouts++;
+        _deaf = true; _deafEpoch = epoch;
+        Serial.printf("[GFX] fonts: no answer from a display for %u ms -- sending fonts without asking until it reconnects\n",
+                      (unsigned)_fontAskMs);
+    }
+    markAll(have);
 }
 
 void ESP32PhoneDisplay::sendFont(int slot)
@@ -580,14 +720,7 @@ void ESP32PhoneDisplay::sendFont(int slot)
     const uint8_t  *bm    = f->bitmap;
     const uint16_t  n     = (last >= first) ? (uint16_t)(last - first + 1) : 0;
     const uint32_t  epoch = fontEpoch();      // a display joining during the send gets it again
-
-    // GFXfont does not store the bitmap length: it ends with the furthest glyph.
-    uint32_t bmLen = 0;
-    for (uint16_t i = 0; i < n; i++) {
-        uint32_t end = g[i].bitmapOffset +
-                       ((uint32_t)g[i].width * g[i].height + 7) / 8;
-        if (end > bmLen) bmLen = end;
-    }
+    const uint32_t  bmLen = fontBitmapBytes(f);
 
     GfxFontDefinePayload d{ (uint8_t)(slot + 1), s.fp, first, last,
                             (uint8_t)f->yAdvance, n, bmLen };
@@ -595,7 +728,7 @@ void ESP32PhoneDisplay::sendFont(int slot)
 
     const uint32_t total = 7u * n + bmLen;
     uint8_t *buf = (uint8_t *)malloc(sizeof(GfxFontChunkPayload) + GFX_FONT_CHUNK_BYTES);
-    if (!buf) return;                                      // not marked sent: tried again later
+    if (!buf) return;                                      // not marked present: tried again later
     for (uint32_t off = 0; off < total; ) {
         uint32_t len = total - off;
         if (len > GFX_FONT_CHUNK_BYTES) len = GFX_FONT_CHUNK_BYTES;
@@ -622,8 +755,10 @@ void ESP32PhoneDisplay::sendFont(int slot)
         off += len;
     }
     free(buf);
-    s.sent  = true;
     s.epoch = epoch;
+    s.state = FONT_PRESENT;
+    _fontStats.sent++;
+    _fontStats.bytes += total;
 }
 
 void ESP32PhoneDisplay::clearButtons()
@@ -633,10 +768,11 @@ void ESP32PhoneDisplay::clearButtons()
 
 size_t ESP32PhoneDisplay::write(uint8_t c)
 {
-    // A display that (re)connected since setFont() has not got the font: send it and select it
+    // A display that (re)connected since setFont() may not have the font: ask, send it if needed,
+    // and select it
     // again, without the baseline move a real setFont() makes (the cursor is already in place).
     if (_fontSlot >= 0 && fontStale(_fontSlot)) {
-        sendFont(_fontSlot);
+        ensureFont(_fontSlot);
         GfxSetFontPayload p{ (uint16_t)((_fontSlot + 1) | GFX_FONT_ID_RESTORE) };
         sendCommand(GFX_CMD_SET_FONT, &p, sizeof(p));
     }

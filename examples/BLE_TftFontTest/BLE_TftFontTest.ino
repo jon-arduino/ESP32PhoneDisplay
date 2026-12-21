@@ -1,7 +1,8 @@
 // BLE_TftFontTest — checks that GFXfonts look the same on the phone as on a real TFT
 //
-// setFont() sends each font from the ESP to the phone the first time it is used on a connection
-// (nothing is built into the app). This sketch draws text in many fonts, one test per page, on the
+// setFont() asks the phone whether it already keeps a font the first time the font is used on a
+// connection, and sends it only if not (nothing is built into the app; the app keeps every font it
+// receives, across launches). This sketch draws text in many fonts, one test per page, on the
 // 320x480 TFT of the ESP32RemoteTFT hardware AND on the iPhone over BLE at the same time. Hold them
 // side by side: the two should match pixel for pixel. Each page says what you should see.
 //
@@ -13,8 +14,9 @@
 //   BOOT button     next page (GPIO0)
 //   Serial Monitor  n = next, p = previous, r = redraw this page
 //
-// Serial shows how long each page took, which includes sending any font the phone has not got yet.
-// Force a re-send by reconnecting the phone: the first page drawn after that sends its fonts again.
+// Serial shows how long each page took and what setFont() did: fonts sent (the phone lacked them),
+// fonts the phone already kept, and questions asked. Page 9 shows a cache miss and a cache hit.
+// A new install sends every font once; after that, reconnecting or relaunching the app sends none.
 
 #include <ESP32PhoneDisplay.h>
 #include <transport/BleTransport.h>
@@ -66,6 +68,7 @@ void pageTiny();
 void pageCustom();
 void pageManyFonts();
 void pageRotated();
+void pageCache();
 
 struct Page { const char *title; void (*draw)(); uint8_t rotation; };
 
@@ -78,17 +81,20 @@ const Page PAGES[] = {
     { "6 Custom font",    pageCustom,       0 },
     { "7 Many fonts",     pageManyFonts,    0 },
     { "8 Rotation 1",     pageRotated,      1 },
+    { "9 Font cache",     pageCache,        0 },
 };
 const int NUM_PAGES = sizeof(PAGES) / sizeof(PAGES[0]);
 int page = 0;
 
 void drawPage();
 void pollButton();
+void makeBootFont();
 
 void setup()
 {
     Serial.begin(115200);
     if (!tftBegin()) Serial.println("[TFT] not ready: continuing with the phone only");
+    makeBootFont();
 #if NEXT_BUTTON_PIN >= 0
     pinMode(NEXT_BUTTON_PIN, INPUT_PULLUP);
 #endif
@@ -175,12 +181,18 @@ void drawPage()
     display.setButton1("Prev");
     display.setButton2("Next");
 
+    ESP32PhoneDisplay::FontStats before = display.fontStats();
     display.setRotation(p.rotation);
     display.fillScreen(BLACK);
     p.draw();
     display.flush();
 
-    Serial.printf("[FontTest] page %s drawn in %lu ms\n", p.title, (unsigned long)(millis() - t0));
+    ESP32PhoneDisplay::FontStats now = display.fontStats();
+    Serial.printf("[FontTest] page %s drawn in %lu ms: fonts sent %u (%u bytes), kept by the phone %u, "
+                  "questions %u, no answer %u\n", p.title, (unsigned long)(millis() - t0),
+                  (unsigned)(now.sent - before.sent), (unsigned)(now.bytes - before.bytes),
+                  (unsigned)(now.kept - before.kept), (unsigned)(now.asked - before.asked),
+                  (unsigned)(now.timeouts - before.timeouts));
 }
 
 // ── 1. FreeSans in four sizes ─────────────────────────────────────────────────
@@ -302,4 +314,55 @@ void pageRotated()
     line(&FreeSerif12pt7b, 80, "Serif 12pt gjpqy");
     line(&CustomDigits, 140, "2026");
     note(0, "Landscape: same text as on the TFT.");
+}
+
+// ── 9. Font cache: a miss and a hit ──────────────────────────────────────────
+// The app keeps every font it receives, by fingerprint, across launches. The boot font is a copy
+// of CustomDigits with a few random pixels at the foot of its 9, new on every reset, so the phone
+// has never seen it: the first time this page is drawn after a reset it is sent (a cache miss).
+
+static uint8_t bootFontBits[sizeof(CustomDigitsBitmaps)];
+static GFXfont bootFont;
+
+void makeBootFont()
+{
+    memcpy(bootFontBits, CustomDigitsBitmaps, sizeof bootFontBits);
+    bootFontBits[sizeof bootFontBits - 1] ^= (uint8_t)(esp_random() | 0x81);   // last row of the 9
+    bootFont = CustomDigits;
+    bootFont.bitmap = bootFontBits;
+}
+
+// Draw one line and say underneath what setFont() did for it.
+void cacheLine(const GFXfont *f, int y, const char *text, const char *name)
+{
+    ESP32PhoneDisplay::FontStats a = display.fontStats();
+    line(f, y, text);
+    ESP32PhoneDisplay::FontStats b = display.fontStats();
+    const char *what;
+    uint16_t color;
+    if (b.sent > a.sent)       { what = "sent now: the phone did not have it (miss)"; color = YELLOW; }
+    else if (b.asked > a.asked) { what = "kept by the app: nothing sent (hit)";       color = GREEN; }
+    else                        { what = "already on the phone since this connection"; color = LTGREY; }
+    display.setFont(nullptr);
+    display.setTextColor(color);
+    display.setCursor(6, y + 8);
+    display.printf("%s: %s", name, what);
+}
+
+void pageCache()
+{
+    cacheLine(&FreeSans9pt7b,   30,  "FreeSans 9pt",      "Sans 9");
+    cacheLine(&FreeSerif12pt7b, 80,  "FreeSerif 12pt",    "Serif 12");
+    cacheLine(&bootFont,        150, "0123456789",        "Boot font");
+
+    ESP32PhoneDisplay::FontStats s = display.fontStats();
+    display.setFont(nullptr);
+    display.setTextColor(WHITE);
+    display.setCursor(6, 190);
+    display.printf("Since reset: %u sent (%u bytes), %u kept,\n %u questions, %u unanswered",
+                   (unsigned)s.sent, (unsigned)s.bytes, (unsigned)s.kept, (unsigned)s.asked,
+                   (unsigned)s.timeouts);
+    note(0, "After a reset the boot font says miss.");
+    note(1, "Reconnect or reopen the app, then r:");
+    note(2, "all three say hit. Old app: all sent.");
 }

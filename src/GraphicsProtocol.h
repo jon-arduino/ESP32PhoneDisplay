@@ -83,6 +83,8 @@ enum GfxCommand : uint8_t
     GFX_CMD_WRITE_CHAR        = 0x57,
     GFX_CMD_FONT_DEFINE       = 0x5A,  // start sending a GFXfont into a slot (GfxFontDefinePayload)
     GFX_CMD_FONT_CHUNK        = 0x5B,  // part of that font's data (GfxFontChunkPayload + bytes)
+    GFX_CMD_FONT_QUERY        = 0x5C,  // "do you keep these fonts?" (GfxFontQueryPayload + items);
+                                       //   the display answers BC_CMD_FONT_HAVE (Protocol.h)
 
     // Optional / future
     GFX_CMD_GET_TEXT_BOUNDS   = 0x60,
@@ -155,6 +157,8 @@ struct GFX_PACKED GfxSetFontPayload        { uint16_t fontId; };
 // of glyph bitmaps, exactly as in the GFXfont.  FONT_CHUNK carries it in pieces of at most
 // GFX_FONT_CHUNK_BYTES; offset counts from the start of the glyph table.  A display uses the font
 // only once every byte has arrived (and the fingerprint matches); until then it uses the built-in font.
+// The fingerprint covers the whole font (header, glyph table and bitmaps), so it can name a font in
+// a display's cache: two fonts with the same fingerprint are the same font.
 // SET_FONT fontId: 0 = built-in font, 1..GFX_FONT_SLOTS = slot.  Bit 15 set = "restore": select the
 // font WITHOUT Adafruit_GFX's 6-pixel baseline move (the library re-selects the font this way after
 // a display reconnects, when the display has not seen the original setFont()).
@@ -163,7 +167,7 @@ struct GFX_PACKED GfxSetFontPayload        { uint16_t fontId; };
 #define GFX_FONT_ID_RESTORE   0x8000
 struct GFX_PACKED GfxFontDefinePayload {
     uint8_t  slot;         // 1..GFX_FONT_SLOTS
-    uint32_t fingerprint;  // CRC-32 of first, last, yAdvance and the packed glyph table
+    uint32_t fingerprint;  // CRC-32 of first, last, yAdvance, the packed glyph table and the bitmaps
     uint16_t first;        // GFXfont.first
     uint16_t last;         // GFXfont.last
     uint8_t  yAdvance;     // GFXfont.yAdvance
@@ -171,6 +175,13 @@ struct GFX_PACKED GfxFontDefinePayload {
     uint32_t bitmapBytes;  // length of the glyph bitmaps
 };
 struct GFX_PACKED GfxFontChunkPayload    { uint8_t slot; uint32_t offset; /* bytes follow */ };
+// FONT_QUERY (displays with GFX_CAP_FONT_CACHE keep every font they receive, by fingerprint, across
+// connections and app launches).  For each item the display looks the fingerprint up: if it keeps
+// that font, it puts it in the slot now, as if FONT_DEFINE had sent it; if not, it empties the slot.
+// It does this in order with the drawing commands, but answers BC_CMD_FONT_HAVE at once, with bit k
+// set when it keeps item k.  The library then sends only the fonts some display lacks.
+struct GFX_PACKED GfxFontQueryPayload    { uint8_t id; uint8_t count; /* count x GfxFontQueryItem follow */ };
+struct GFX_PACKED GfxFontQueryItem       { uint8_t slot; uint32_t fingerprint; };
 struct GFX_PACKED GfxWriteCharPayload      { uint8_t c; };
 struct GFX_PACKED GfxGetTextBoundsPayload  { int16_t x; int16_t y; /* text bytes follow */ };
 

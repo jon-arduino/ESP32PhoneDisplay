@@ -116,8 +116,9 @@ Adafruit_GFX `drawBitmap()`. Byte count = ceil(w × h / 8).
 | 0x57 | WRITE_CHAR        | c(1)          |
 | 0x5A | FONT_DEFINE       | slot(1) fingerprint(4) first(2) last(2) yAdvance(1) glyphCount(2) bitmapBytes(4) |
 | 0x5B | FONT_CHUNK        | slot(1) offset(4) data(n), n <= 1024 |
+| 0x5C | FONT_QUERY        | id(1) count(1) then count x [slot(1) fingerprint(4)], count <= 8 |
 
-#### Fonts (0x56, 0x5A, 0x5B)
+#### Fonts (0x56, 0x5A, 0x5B, 0x5C)
 
 `setFont(font)` sends the GFXfont to the displays the first time it is used on a connection, then
 selects it. Nothing is built into the displays.
@@ -126,9 +127,23 @@ selects it. Nothing is built into the displays.
   (bitmapOffset u16 LE, width, height, xAdvance, xOffset i8, yOffset i8) followed by `bitmapBytes`
   of glyph bitmaps, exactly as in the GFXfont (glyphCount = last - first + 1).
 - **FONT_CHUNK** carries that data in pieces; `offset` counts from the first glyph record.
-- `fingerprint` is the CRC-32 (IEEE, as zlib) of first (u16 LE), last (u16 LE), yAdvance (u8) and the
-  glyph records. A display checks it when the last byte arrives and may keep fonts by fingerprint.
-  It uses the font only when every byte has arrived and the fingerprint matches.
+- `fingerprint` is the CRC-32 (IEEE, as zlib) of first (u16 LE), last (u16 LE), yAdvance (u8), the
+  glyph records and the glyph bitmaps, i.e. of the 5 header bytes followed by the whole font data.
+  It names the font. A display checks it when the last byte arrives and uses the font only when
+  every byte has arrived and the fingerprint matches.
+- **FONT_QUERY** (displays with `GFX_CAP_FONT_CACHE`): such a display keeps every font it receives,
+  by fingerprint, across connections and app launches. For each item it looks the fingerprint up:
+  if it keeps that font, it puts the font in `slot` as if FONT_DEFINE had sent it; if not, it empties
+  the slot. It does this in order with the drawing commands, but answers `FONT_HAVE` (0xE6) at once,
+  with bit k set when it keeps item k. Displays without a cache ignore the command.
+- The library asks before it sends: the first time a font is needed on a connection, `setFont()`
+  sends FONT_QUERY for every font in its slots whose state is unknown on this connection (one
+  question covers them all after a reconnect) and waits for every connected display that may
+  answer. A display that answered the version query without `GFX_CAP_FONT_CACHE` is not waited for.
+  Only fonts some display lacks are sent. A display that does not answer within
+  `setFontAskTimeout()` (default 1000 ms) is not asked again until the next reconnect, and fonts
+  are sent as without a cache. Transports with no back channel (`replySources()` is 0) send fonts
+  without asking.
 - **SET_FONT** `fontId`: 0 = built-in 5x7 font, 1..8 = slot. Bit 15 set = select without moving the
   cursor; without it, the display moves the cursor as Adafruit_GFX::setFont() does (down 6 pixels from
   the built-in font to a GFXfont, up 6 going back). A slot the display does not have draws with the
@@ -136,8 +151,9 @@ selects it. Nothing is built into the displays.
 - Text in a GFXfont follows Adafruit_GFX::write()/drawChar(): the cursor is the baseline, newline adds
   yAdvance x size, wrap when x + size x (xOffset + width) > screen width, the background colour is not
   drawn, characters outside first..last are skipped.
-- The library sends a font again after the transport's `linkEpoch()` changes (a display connected or
-  joined). Displays forget sent fonts when they reset on a new connection.
+- After the transport's `linkEpoch()` changes (a display connected or joined) the library asks (or
+  sends) again. Displays empty their slots when they reset on a new connection; a display with a
+  font cache keeps the fonts themselves.
 
 ### Touch control commands
 
@@ -185,6 +201,12 @@ iPhone sends nothing until it receives TOUCH_BEGIN.
 |------|---------|---------|-------|
 | 0xE3 | VERSION | major(1) minor(1) reserved(2, zero) caps(4, little-endian) | Answer to VERSION_QUERY |
 
+### Font cache reply
+
+| Cmd  | Name      | Payload | Notes |
+|------|-----------|---------|-------|
+| 0xE6 | FONT_HAVE | id(1) have(1) | Answer to FONT_QUERY: id echoed, bit k = the display keeps item k's font and has put it in that slot |
+
 ### Key commands
 
 | Cmd  | Name | Payload | Notes           |
@@ -229,6 +251,8 @@ When a display becomes available, `MultiTransport` sends `VERSION_QUERY` (0x0B) 
 | 5 | `GFX_CAP_FONTS`       | GFXfonts sent by the ESP (0x56, 0x5A, 0x5B) |
 | 6 | `GFX_CAP_UTF8`        | UTF-8 text (not supported yet) |
 | 7 | `GFX_CAP_ACKED_STREAM`| link protocol 1.1 acked stream and resume |
+| 8 | (reserved)            | pixel readback |
+| 9 | `GFX_CAP_FONT_CACHE`  | keeps sent fonts by fingerprint, answers FONT_QUERY (0x5C) with FONT_HAVE (0xE6) |
 
 Unused bits are zero, and receivers ignore bits they do not know. A display that does not answer is a 1.0 device with unknown features: nothing is restricted and frames are sent as before. Displays must ignore commands they do not know, so the query is harmless to older apps and pages. With several displays, `MultiTransport::caps()` is the set every answering display has, and `protocolLevel()` is the lowest level. `ESP32PhoneDisplay` skips commands a display set has declared it cannot show (one warning per feature). Today that covers bitmaps, `setFont`, title, buttons and touch control.
 

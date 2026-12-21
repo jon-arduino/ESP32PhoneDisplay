@@ -167,7 +167,7 @@ void setTextColor(Color color);
 void setTextColor(Color fg, Color bg);
 void setTextSize(uint8_t size);
 void setTextWrap(bool wrap);
-void setFont(const GFXfont *font);   // any GFXfont; sent to the phone/browser once per connection
+void setFont(const GFXfont *font);   // any GFXfont; the app keeps it after the first time it is sent
 void cp437(bool enable = true);
 ```
 

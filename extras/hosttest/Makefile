@@ -1,0 +1,38 @@
+# Host tests for ESP32PhoneDisplay (Linux or macOS, g++ or clang++).  No board needed.
+#
+#   make test                                     # fetches Adafruit-GFX-Library into .deps once
+#   make test ADAFRUIT_GFX=~/Arduino/libraries/Adafruit_GFX_Library
+#
+# font_cache_test: fonts sent by setFont(), and the app's font cache (FONT_QUERY): every Adafruit
+# font rebuilt byte for byte, cache misses and hits across reconnects, apps without a cache,
+# transports without a back channel, more fonts than slots, and two phones on MultiTransport.
+
+ADAFRUIT_GFX ?= .deps/Adafruit-GFX-Library
+GFX_SRC      := $(if $(wildcard $(ADAFRUIT_GFX)/src/Adafruit_GFX.h),$(ADAFRUIT_GFX)/src,$(ADAFRUIT_GFX))
+CXX          ?= g++
+CXXFLAGS     ?= -std=c++17 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable
+LIB          := ../../src
+BUILD        := build
+
+INCLUDES := -DARDUINO=100 -Istubs -I$(LIB) -I$(GFX_SRC) -I$(BUILD)
+
+all: test
+
+$(ADAFRUIT_GFX)/src/Adafruit_GFX.h:
+	git clone --depth 1 https://github.com/adafruit/Adafruit-GFX-Library.git $(ADAFRUIT_GFX)
+
+$(BUILD)/AllFonts.h: gen_allfonts.py | $(ADAFRUIT_GFX)/src/Adafruit_GFX.h
+	mkdir -p $(BUILD)
+	python3 gen_allfonts.py $(GFX_SRC)/Fonts $@
+
+$(BUILD)/font_cache_test: font_cache_test.cpp $(BUILD)/AllFonts.h $(wildcard $(LIB)/*.h $(LIB)/*.cpp $(LIB)/transport/*.h)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ font_cache_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
+	    $(GFX_SRC)/Adafruit_GFX.cpp -lpthread
+
+test: $(BUILD)/font_cache_test
+	./$(BUILD)/font_cache_test
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all test clean
