@@ -1029,3 +1029,129 @@ bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, i
     }
     return false;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Screen capture (text that extras/tools/capture2png.py turns into a PNG)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//   GFXCAP BEGIN 1 <label> <x> <y> <w> <h>
+//   GFXCAP R <row> <base64 of the row's RGB565 pixels, little-endian>     (h lines, row 0 first)
+//   GFXCAP END <crc32, 8 hex digits> OK|CHANGED|FAILED
+//
+// The CRC is pixelChecksum() of the pixels printed.  Rows are numbered so the converter notices a
+// line that went missing on the Serial link.
+
+static constexpr uint32_t CAP_BAND_BYTES = 4096;      // most RAM a capture uses for pixels
+
+static void capLabel(char *dst, size_t n, const char *label)
+{
+    const char *s = (label && *label) ? label : "screen";
+    size_t i = 0;
+    for (; s[i] && i + 1 < n; i++) {
+        char c = s[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        dst[i] = ok ? c : '_';
+    }
+    dst[i] = 0;
+}
+
+// Prints one row as "GFXCAP R <row> <base64>\n" and adds its pixels to crc.
+static void capRow(Print &out, int32_t row, const uint16_t *px, int16_t w, uint32_t &crc)
+{
+    static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    char line[96];
+    int  n = snprintf(line, sizeof line, "GFXCAP R %ld ", (long)row);
+    out.write((const uint8_t *)line, (size_t)n);
+
+    // Base64 of the row's bytes, 3 bytes -> 4 characters, written in small pieces.
+    const uint32_t bytes = (uint32_t)w * 2;
+    auto byteAt = [&](uint32_t i) -> uint8_t { uint16_t v = px[i >> 1]; return (i & 1) ? (uint8_t)(v >> 8) : (uint8_t)(v & 0xFF); };
+    n = 0;
+    for (uint32_t i = 0; i < bytes; i += 3) {
+        uint32_t b0 = byteAt(i);
+        uint32_t b1 = (i + 1 < bytes) ? byteAt(i + 1) : 0;
+        uint32_t b2 = (i + 2 < bytes) ? byteAt(i + 2) : 0;
+        uint32_t v  = (b0 << 16) | (b1 << 8) | b2;
+        line[n++] = B64[(v >> 18) & 63];
+        line[n++] = B64[(v >> 12) & 63];
+        line[n++] = (i + 1 < bytes) ? B64[(v >> 6) & 63] : '=';
+        line[n++] = (i + 2 < bytes) ? B64[v & 63] : '=';
+        if (n >= (int)sizeof line - 4) { out.write((const uint8_t *)line, (size_t)n); n = 0; }
+    }
+    line[n++] = '\n';
+    out.write((const uint8_t *)line, (size_t)n);
+
+    for (int16_t i = 0; i < w; i++) { crcAdd(crc, px[i] & 0xFF); crcAdd(crc, px[i] >> 8); }
+}
+
+// Shared by captureScreen() and captureCanvas().  fetch(y, rows, buf) fills rows x w pixels.
+// check(crc) returns "OK" or "CHANGED" once every row is printed.
+static bool capWrite(Print &out, const char *label, int16_t x, int16_t y, int16_t w, int16_t h,
+                     std::function<bool(int16_t y, int16_t rows, uint16_t *buf)> fetch,
+                     std::function<const char *(uint32_t crc)> check)
+{
+    char name[33];
+    capLabel(name, sizeof name, label);
+    out.printf("GFXCAP BEGIN 1 %s %d %d %d %d\n", name, (int)x, (int)y, (int)w, (int)h);
+
+    int16_t band = (int16_t)std::max<int32_t>(1, std::min<int32_t>(h, (int32_t)(CAP_BAND_BYTES / 2 / (uint32_t)w)));
+    uint16_t *buf = (uint16_t *)malloc((size_t)w * band * 2);
+    uint32_t crc  = 0xFFFFFFFFu;
+    bool     ok   = buf != nullptr;
+    for (int16_t r = 0; ok && r < h; r += band) {
+        int16_t rows = (int16_t)std::min<int32_t>(band, h - r);
+        if (!fetch(y + r, rows, buf)) { ok = false; break; }
+        for (int16_t k = 0; k < rows; k++) capRow(out, r + k, buf + (size_t)k * w, w, crc);
+    }
+    free(buf);
+    crc = ~crc;
+    out.printf("GFXCAP END %08lX %s\n", (unsigned long)crc, ok ? check(crc) : "FAILED");
+    return ok;
+}
+
+bool ESP32PhoneDisplay::captureScreen(Print &out, const char *label, int16_t x, int16_t y,
+                                      int16_t w, int16_t h, uint32_t timeoutMs)
+{
+    if (w <= 0) w = (int16_t)(width()  - x);
+    if (h <= 0) h = (int16_t)(height() - y);
+    if (w <= 0 || h <= 0) {
+        Serial.printf("[GFX] captureScreen: empty rectangle at %d,%d (screen %u x %u)\n",
+                      (int)x, (int)y, (unsigned)width(), (unsigned)height());
+        return false;
+    }
+    if (!supports(GFX_CAP_READBACK) || !_transport.canSend()) {
+        uint32_t unused;
+        readChecksum(x, y, 1, 1, &unused, timeoutMs);    // fails at once and prints the reason
+        return false;
+    }
+    uint32_t t0 = millis();
+    bool ok = capWrite(out, label, x, y, w, h,
+        [&](int16_t yy, int16_t rows, uint16_t *buf) { return readPixels(x, yy, w, rows, buf, timeoutMs); },
+        [&](uint32_t crc) -> const char * {
+            uint32_t now = 0;
+            if (!readChecksum(x, y, w, h, &now, timeoutMs)) return "OK";   // could not check: keep what arrived
+            return now == crc ? "OK" : "CHANGED";
+        });
+    Serial.printf("[GFX] captureScreen: %d x %d %s in %lu ms\n", (int)w, (int)h, ok ? "done" : "FAILED",
+                  (unsigned long)(millis() - t0));
+    return ok;
+}
+
+void ESP32PhoneDisplay::captureCanvas(Print &out, GFXcanvas16 &canvas, const char *label,
+                                      int16_t x, int16_t y, int16_t w, int16_t h)
+{
+    if (w <= 0) w = (int16_t)(canvas.width()  - x);
+    if (h <= 0) h = (int16_t)(canvas.height() - y);
+    if (w <= 0 || h <= 0) return;
+    capWrite(out, label, x, y, w, h,
+        [&](int16_t yy, int16_t rows, uint16_t *buf) {
+            for (int32_t j = 0; j < rows; j++)
+                for (int32_t i = 0; i < w; i++) {
+                    int32_t px = x + i, py = yy + j;
+                    buf[j * w + i] = (px >= 0 && py >= 0 && px < canvas.width() && py < canvas.height())
+                                   ? canvas.getPixel((int16_t)px, (int16_t)py) : 0;
+                }
+            return true;
+        },
+        [](uint32_t) -> const char * { return "OK"; });
+}

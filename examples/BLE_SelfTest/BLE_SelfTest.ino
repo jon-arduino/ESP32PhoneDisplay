@@ -18,6 +18,11 @@
 //   iPhone toolbar  Run = run all pages again
 //   Serial Monitor  r = run all pages again, 1..7 = run one page
 //
+// When a page fails, the sketch also prints the part of the screen that differs twice, as the
+// phone shows it and as the canvas expected it, in the text form that
+// extras/tools/capture2png.py turns into PNGs (p2-phone.png, p2-expected.png).  Set
+// CAPTURE_ON_FAIL to 0 to turn that off.
+//
 // Needs a RemoteGFX app with pixel readback (feature GFX_CAP_READBACK).  An older app is
 // reported as "no pixel readback" and every page as an ERROR.
 
@@ -28,6 +33,8 @@
 #include <Fonts/FreeSans9pt7b.h>
 #include <Fonts/FreeMonoBold12pt7b.h>
 #include <Fonts/TomThumb.h>
+
+#define CAPTURE_ON_FAIL 1          // print PNG captures of a failing page's differing area
 
 // ── Colours (RGB565) ──────────────────────────────────────────────────────────
 #define BLACK    0x0000
@@ -79,6 +86,7 @@ uint32_t diffCount[NUM_PAGES];
 bool allocCanvas();
 void runAll();
 Result runPage(int i);
+void captureDiff(int i, int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t W, int16_t H);
 void showSummary();
 
 // ── setup / loop ──────────────────────────────────────────────────────────────
@@ -233,7 +241,24 @@ Result runPage(int i)
     }
     Serial.printf("[SelfTest] %-12s FAIL   %lu pixels differ, inside x %d..%d, y %d..%d (%lu ms)\n",
                   title, (unsigned long)diffs, x0, x1, y0, y1, (unsigned long)(millis() - t0));
+#if CAPTURE_ON_FAIL
+    captureDiff(i, x0, y0, x1, y1, W, H);
+#endif
     return FAIL;
+}
+
+// The area that differs, with a margin of 4 pixels, as the phone shows it and as expected.
+void captureDiff(int i, int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t W, int16_t H)
+{
+    x0 = max<int16_t>(0, x0 - 4); y0 = max<int16_t>(0, y0 - 4);
+    x1 = min<int16_t>(W - 1, x1 + 4); y1 = min<int16_t>(H - 1, y1 + 4);
+    char phone[16], expect[16];
+    snprintf(phone, sizeof phone, "p%d-phone", i + 1);
+    snprintf(expect, sizeof expect, "p%d-expected", i + 1);
+    Serial.printf("             capture of x %d..%d, y %d..%d follows (capture2png.py makes %s.png and %s.png)\n",
+                  x0, x1, y0, y1, phone, expect);
+    display.captureScreen(Serial, phone, x0, y0, x1 - x0 + 1, y1 - y0 + 1, 3000);
+    ESP32PhoneDisplay::captureCanvas(Serial, *canvas, expect, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
 }
 
 void showSummary()

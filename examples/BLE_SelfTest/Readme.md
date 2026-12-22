@@ -41,6 +41,17 @@ Serial output looks like this:
 [SelfTest] 6 passed, 1 failed, 0 errors
 ```
 
+When a page fails, the sketch also prints the area that differs, with a 4-pixel margin, once as
+the phone shows it and once as the canvas expected it. Save the Serial output and run
+
+```
+python3 extras/tools/capture2png.py log.txt --scale 4
+```
+
+to get `p2-phone.png` and `p2-expected.png` side by side for a bug report. Set
+`CAPTURE_ON_FAIL` to 0 at the top of the sketch to turn this off. For a whole-screen picture at
+any time, see the `BLE_ScreenCapture` example.
+
 The phone shows the same summary at the end. A page that reports ERROR got no answer from the
 phone: the app is too old to have pixel readback, or the link dropped.
 
