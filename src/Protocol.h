@@ -47,6 +47,11 @@ static constexpr uint8_t BC_CMD_FLUSH_DONE = 0xE2;
 static constexpr uint8_t BC_CMD_VERSION = 0xE3;
 static constexpr uint8_t BC_VERSION_PAYLOAD_LEN = 8;
 
+// Reply to GFX_CMD_FONT_QUERY (GraphicsProtocol.h).  Payload 2 bytes: id(u8, echoed) have(u8):
+// bit k set = the display keeps the font of item k and has put it in that item's slot.
+static constexpr uint8_t BC_CMD_FONT_HAVE = 0xE6;
+static constexpr uint8_t BC_FONT_HAVE_PAYLOAD_LEN = 2;
+
 // ── Link protocol level and capability bits ──────────────────────────────────
 //  Level is major<<8 | minor.  1.0 = the protocol as shipped; 1.1 will add the
 //  acked stream and resume.  Capability bits say what a display can do.  Unused
@@ -59,9 +64,11 @@ static constexpr uint32_t GFX_CAP_BITMAP_RGB  = 1u << 1;   // 0x43..0x45
 static constexpr uint32_t GFX_CAP_TOUCH       = 1u << 2;
 static constexpr uint32_t GFX_CAP_KEYS        = 1u << 3;   // toolbar buttons / keys
 static constexpr uint32_t GFX_CAP_TITLE       = 1u << 4;
-static constexpr uint32_t GFX_CAP_FONTS       = 1u << 5;   // custom GFX fonts (issue #5)
+static constexpr uint32_t GFX_CAP_FONTS       = 1u << 5;   // GFXfonts sent by the ESP (0x56, 0x5A, 0x5B)
 static constexpr uint32_t GFX_CAP_UTF8        = 1u << 6;   // UTF-8 text (issue #6)
 static constexpr uint32_t GFX_CAP_ACKED_STREAM = 1u << 7;  // link protocol 1.1
+// Bit 8 is reserved for pixel readback.
+static constexpr uint32_t GFX_CAP_FONT_CACHE  = 1u << 9;   // keeps sent fonts, answers FONT_QUERY (0x5C)
 // What the shipped apps do today:
 static constexpr uint32_t GFX_CAPS_BASELINE = 0x1F;
 // "Unknown: do not restrict anything" (no display has answered).

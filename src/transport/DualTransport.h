@@ -158,7 +158,20 @@ public:
         _wifi.onTouch(cb);
     }
 
+    void onFontReply(FontReplyFn cb) override
+    {
+        // Register on both — only the active one answers.  source 0 = BLE, 1 = WiFi.
+        _ble.onFontReply ([cb](uint8_t, const uint8_t *p, size_t n) { if (cb) cb(0, p, n); });
+        _wifi.onFontReply([cb](uint8_t, const uint8_t *p, size_t n) { if (cb) cb(1, p, n); });
+    }
+    uint32_t replySources() const override
+    {
+        if (!canSend()) return 0;
+        return _active == &_ble ? 1u : 2u;
+    }
+
     // ── Callbacks ─────────────────────────────────────────────────────────────
+    uint32_t linkEpoch() const override { return _ble.linkEpoch() + _wifi.linkEpoch(); }
     void onConnected   (std::function<void()> cb) { _onConnected    = cb; }
     void onDisconnected(std::function<void()> cb) { _onDisconnected = cb; }
     void onKey         (std::function<void(uint8_t)> cb)

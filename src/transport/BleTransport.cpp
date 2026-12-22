@@ -146,6 +146,7 @@ void BleTransport::TxCharCB::onSubscribe(NimBLECharacteristic*,
     }
 
     if (_owner->_notifySubscribed) {
+        _owner->_linkEpoch = _owner->_linkEpoch + 1;
         if (_owner->_onConnected) _owner->_onConnected();
     } else {
         if (_owner->_onDisconnected) _owner->_onDisconnected();

@@ -115,12 +115,17 @@ public:
     // ── Callbacks ─────────────────────────────────────────────────────────────
     void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
     void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }
+    uint32_t linkEpoch() const override { return _linkEpoch; }   // +1 per connection
     void onFirstPong   (std::function<void()> cb)         { _ping.onFirstPong(cb); }
     void onRtt         (std::function<void(uint32_t)> cb) { _ping.onRtt(cb); }
     void onKey          (std::function<void(uint8_t)> cb) override { _bc.onKey(cb); }
     void onRedrawRequest(std::function<void()> cb) override { _bc.onRedrawRequest(cb); }
     void onDisplayAvailable(std::function<void(bool)> cb) override { _bc.onDisplayAvailable(cb); }
     void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _bc.onVersion(cb); }
+    void onFontReply(FontReplyFn cb) override {
+        _bc.onFontReply([cb](const uint8_t *p, size_t n) { if (cb) cb(0, p, n); });
+    }
+    uint32_t replySources() const override { return canSend() ? 1u : 0u; }   // one phone, source 0
 
     // ── SoftAP switch ─────────────────────────────────────────────────────────
     void switchToSoftAP();
@@ -171,6 +176,7 @@ private:
     // ── TCP ───────────────────────────────────────────────────────────────────
     volatile bool     _holdOff        = false;   // dropLink(): refuse connections until...
     volatile uint32_t _holdOffUntilMs = 0;       // ...this millis() deadline
+    volatile uint32_t _linkEpoch      = 0;       // linkEpoch(): bumped on every client connect
 
     AsyncServer *_server = nullptr;
     AsyncClient *_client = nullptr;
