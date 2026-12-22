@@ -164,7 +164,7 @@ void drawFooter()
 void drawInitialScreen()
 {
     display.begin(DISP_W, DISP_H);
-    display.clear(BLACK);
+    display.fillScreen(BLACK);
     drawHeader();
     drawFooter();
     display.flush();

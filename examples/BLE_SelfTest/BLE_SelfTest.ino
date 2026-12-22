@@ -79,7 +79,8 @@ const Page PAGES[] = {
 };
 const int NUM_PAGES = sizeof(PAGES) / sizeof(PAGES[0]);
 
-enum Result : uint8_t { NOT_RUN, PASS, FAIL, ERROR };
+// RES_ because the ESP32 core 2.x headers already define FAIL.
+enum Result : uint8_t { RES_NOT_RUN, RES_PASS, RES_FAIL, RES_ERROR };
 Result   results[NUM_PAGES];
 uint32_t diffCount[NUM_PAGES];
 
@@ -204,12 +205,12 @@ Result runPage(int i)
     uint32_t t0   = millis();
     if (!display.readChecksum(0, 0, W, H, &got, 3000)) {
         Serial.printf("[SelfTest] %-12s ERROR  (no checksum from the phone)\n", title);
-        return ERROR;
+        return RES_ERROR;
     }
     if (got == want) {
         Serial.printf("[SelfTest] %-12s PASS   (%lu ms)\n", title, (unsigned long)(millis() - t0));
         diffCount[i] = 0;
-        return PASS;
+        return RES_PASS;
     }
 
     const int16_t STRIP = 8;
@@ -219,9 +220,9 @@ Result runPage(int i)
     for (int16_t y = 0; y < H; y += STRIP) {
         int16_t rows = min<int16_t>(STRIP, H - y);
         uint32_t s = 0;
-        if (!display.readChecksum(0, y, W, rows, &s, 3000)) return ERROR;
+        if (!display.readChecksum(0, y, W, rows, &s, 3000)) return RES_ERROR;
         if (s == ESP32PhoneDisplay::pixelChecksum(*canvas, 0, y, W, rows)) continue;
-        if (!display.readPixels(0, y, W, rows, buf, 3000)) return ERROR;
+        if (!display.readPixels(0, y, W, rows, buf, 3000)) return RES_ERROR;
         for (int16_t r = 0; r < rows; r++) {
             for (int16_t x = 0; x < W; x++) {
                 uint16_t phone = buf[r * W + x], expect = canvas->getPixel(x, y + r);
@@ -237,14 +238,14 @@ Result runPage(int i)
     diffCount[i] = diffs;
     if (diffs == 0) {                     // whole-screen checksum differed but no pixel did: odd
         Serial.printf("[SelfTest] %-12s FAIL   (checksums differ, pixels agree?)\n", title);
-        return FAIL;
+        return RES_FAIL;
     }
     Serial.printf("[SelfTest] %-12s FAIL   %lu pixels differ, inside x %d..%d, y %d..%d (%lu ms)\n",
                   title, (unsigned long)diffs, x0, x1, y0, y1, (unsigned long)(millis() - t0));
 #if CAPTURE_ON_FAIL
     captureDiff(i, x0, y0, x1, y1, W, H);
 #endif
-    return FAIL;
+    return RES_FAIL;
 }
 
 // The area that differs, with a margin of 4 pixels, as the phone shows it and as expected.
@@ -265,9 +266,9 @@ void showSummary()
 {
     int pass = 0, fail = 0, err = 0;
     for (int i = 0; i < NUM_PAGES; i++) {
-        if (results[i] == PASS) pass++;
-        if (results[i] == FAIL) fail++;
-        if (results[i] == ERROR) err++;
+        if (results[i] == RES_PASS) pass++;
+        if (results[i] == RES_FAIL) fail++;
+        if (results[i] == RES_ERROR) err++;
     }
     Serial.printf("[SelfTest] %d passed, %d failed, %d errors\n", pass, fail, err);
 

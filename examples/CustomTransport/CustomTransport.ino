@@ -60,7 +60,7 @@ void setup()
     transport.begin(115200);
 
     display.begin(240, 320);
-    display.clear(BLACK);
+    display.fillScreen(BLACK);
     display.setCursor(10, 10);
     display.setTextColor(WHITE);
     display.setTextSize(2);
