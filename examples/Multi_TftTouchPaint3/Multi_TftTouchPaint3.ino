@@ -1,7 +1,7 @@
 // Multi_TftTouchPaint3 — a real TFT plus iPhones over BLE and WiFi, all at once
 //
 // Same painting sketch as Multi_TouchPaint3, with the 320x480 TFT of the ESP32RemoteTFT hardware
-// (ESP32 DevKit, ST7796S, FT6336U touch) as one more display.  The TFT is a real Adafruit_GFX
+// (ESP32-S3 or DevKit V1, ST7796S, FT6336U touch) as one more display.  The TFT is a real Adafruit_GFX
 // display: it is added with ONE call, transport.add(tft), and every drawing call the sketch makes
 // is also made on it directly (nothing is encoded or buffered for it).  Its touch panel is added
 // with transport.setLocalTouch(); the sketch reads touch from ts as always.
@@ -57,7 +57,7 @@ const char *WIFI_SSID = "YOUR_SSID";
 const char *WIFI_PASS = "YOUR_PASSWORD";
 
 // ── Test controls ─────────────────────────────────────────────────────────────
-#define TEST_BUTTON_PIN  0     // DevKit BOOT button (GPIO0).  -1 = console only.
+#define TEST_BUTTON_PIN  0     // BOOT button (GPIO0 on S3 and DevKit).  -1 = console only.
 
 // ── Objects ───────────────────────────────────────────────────────────────────
 BleTransport      ble;

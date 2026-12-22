@@ -1,6 +1,6 @@
 // TftBoard.h — the ESP32RemoteTFT hardware as a plain Adafruit_GFX display with a touch panel.
 //
-//   ESP32 DevKit V1 (WROOM-32) + 320x480 SPI ST7796S + FT6336U I2C capacitive touch.
+//   ESP32 DevKit V1 (WROOM-32) or ESP32-S3 (pins chosen by the board type) + 320x480 SPI ST7796S + FT6336U I2C capacitive touch.
 //   Pins, driver set-up and touch calibration are the same as in the ESP32RemoteTFT project
 //   (github.com/jon-arduino/ESP32RemoteTFT, include/BoardConfig.h).  Change them below if your
 //   wiring differs.  Libraries: Adafruit GFX, Adafruit BusIO, "Adafruit ST7735 and ST7789 Library"
@@ -25,6 +25,21 @@
 #include <Adafruit_ST7796S.h>
 
 namespace TftPins {
+#if CONFIG_IDF_TARGET_ESP32S3
+// ESP32-S3 (N16R8) wiring.  GPIO 35-37 (octal PSRAM) and 26-32 (flash) are not used.
+constexpr int spiClock   = 18;    // SCK
+constexpr int spiMosi    = 8;     // SDI
+constexpr int spiMiso    = -1;    // SDO is not connected (SD card unused for now)
+constexpr int tftCs      = 11;    // LCD_CS
+constexpr int tftDc      = 9;     // LCD_RS
+constexpr int tftReset   = 10;    // LCD_RST
+constexpr int backlight  = 17;    // LED: driven high
+constexpr int touchSda   = 6;     // CTP_SDA
+constexpr int touchScl   = 15;    // CTP_SCL
+constexpr int touchReset = 7;     // CTP_RST
+constexpr int touchInt   = 5;     // CTP_INT (not used: the touch chip is polled)
+#else
+// ESP32 DevKit V1 (WROOM-32) wiring.
 constexpr int spiClock   = 18;
 constexpr int spiMosi    = 23;
 constexpr int spiMiso    = 19;
@@ -35,6 +50,7 @@ constexpr int backlight  = -1;    // -1 when the module wires it on
 constexpr int touchSda   = 4;
 constexpr int touchScl   = 17;
 constexpr int touchReset = 16;    // -1 when wired without GPIO control
+#endif
 constexpr uint8_t touchAddress = 0x38;
 constexpr bool bgr             = true;    // false if red and blue are swapped
 constexpr bool inversion       = true;    // the panel needs inversion for normal colours
