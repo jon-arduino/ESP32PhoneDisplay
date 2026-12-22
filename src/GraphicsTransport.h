@@ -84,6 +84,13 @@ public:
     virtual uint16_t protocolLevel() const { return GFX_PROTOCOL_1_0; }
     virtual uint32_t caps()          const { return GFX_CAPS_UNKNOWN; }
 
+    // Pixel readback answers (BC_CMD_PIXEL_CHECKSUM / BC_CMD_PIXEL_DATA, see Protocol.h), used by
+    // ESP32PhoneDisplay::readChecksum() / readPixels().  source tells displays apart when there
+    // are several (MultiTransport passes its entry number, others 0).  Runs in the receive task;
+    // the payload is only valid during the call.  Default: no back channel, no readback.
+    using PixelReplyFn = std::function<void(uint8_t source, uint8_t cmd, const uint8_t *payload, size_t len)>;
+    virtual void onPixelReply(PixelReplyFn cb) {}
+
     // Font cache answers (BC_CMD_FONT_HAVE, see Protocol.h), used by ESP32PhoneDisplay::setFont().
     // source tells displays apart when there are several (MultiTransport passes its entry number,
     // DualTransport 0 = BLE and 1 = WiFi, others 0).  Runs in the receive task; the payload is

@@ -59,6 +59,10 @@ public:
     // and capability bits (GFX_CAP_*).
     void onVersion(std::function<void(uint8_t major, uint8_t minor, uint32_t caps)> cb) { _versionCallback = cb; }
 
+    // Called for pixel readback answers: cmd = BC_CMD_PIXEL_CHECKSUM or BC_CMD_PIXEL_DATA, with
+    // the raw payload (see Protocol.h).  The payload is only valid during the call.
+    void onPixelReply(std::function<void(uint8_t cmd, const uint8_t *payload, size_t len)> cb) { _pixelCallback = cb; }
+
     // Called when the display answers GFX_CMD_FONT_QUERY: the raw payload, id(u8) have(u8)
     // (see BC_CMD_FONT_HAVE).  The payload is only valid during the call.
     void onFontReply(std::function<void(const uint8_t *payload, size_t len)> cb) { _fontCallback = cb; }
@@ -88,6 +92,7 @@ public:
         uint32_t overruns    = 0;   // buffer overrun resets
         uint32_t invalidFrames = 0; // invalid frameLen resets
         uint32_t versionReplies = 0; // BC_CMD_VERSION received
+        uint32_t pixelReplies   = 0; // BC_CMD_PIXEL_CHECKSUM / BC_CMD_PIXEL_DATA received
         uint32_t fontReplies    = 0; // BC_CMD_FONT_HAVE received
         uint32_t unknownCmds = 0;   // unrecognised command bytes
     };
@@ -95,7 +100,10 @@ public:
     void     resetStats()      { _stats = Stats{}; }
 
 private:
-    static constexpr size_t BUF_SIZE = 16;
+    // Big enough for the largest frame: a PIXEL_DATA frame of GFX_READBACK_CHUNK_PIXELS pixels
+    // (3 header + 1 cmd + 6 + 480 = 490 bytes).  Every other frame is under 16 bytes.
+    static constexpr size_t BUF_SIZE = 512;
+    static_assert(BUF_SIZE >= 3 + 1 + 6 + 2 * GFX_READBACK_CHUNK_PIXELS, "parser buffer too small");
     uint8_t _buf[BUF_SIZE];
     size_t  _len = 0;
 
@@ -105,6 +113,7 @@ private:
     std::function<void(bool)>                                _onDisplayAvailable;
     std::function<void(uint8_t, uint8_t, uint32_t)>          _versionCallback;
     std::function<void(uint8_t, int16_t, int16_t, uint8_t)>  _touchCallback;
+    std::function<void(uint8_t, const uint8_t *, size_t)>    _pixelCallback;
     std::function<void(const uint8_t *, size_t)>             _fontCallback;
 
     Stats _stats;

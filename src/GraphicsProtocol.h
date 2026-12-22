@@ -43,6 +43,11 @@ enum GfxCommand : uint8_t
                                       //   Sent by the library when a display becomes available.  The
                                       //   display answers BC_CMD_VERSION (Protocol.h).  Displays that
                                       //   do not know it ignore it (they are protocol 1.0).
+    GFX_CMD_READ_CHECKSUM   = 0x0C,  // GfxReadRectPayload — "send me a CRC-32 of these pixels".
+                                      //   The display answers BC_CMD_PIXEL_CHECKSUM (Protocol.h).
+    GFX_CMD_READ_PIXELS     = 0x0D,  // GfxReadRectPayload — "send me these pixels".  The display
+                                      //   answers with BC_CMD_PIXEL_DATA frames.  Both are answered
+                                      //   after every command before them has been drawn.
     // Reserved: GFX_CMD_FLUSH_SYNC = 0x04  — future sprint
 
 
@@ -175,6 +180,14 @@ struct GFX_PACKED GfxFontDefinePayload {
     uint32_t bitmapBytes;  // length of the glyph bitmaps
 };
 struct GFX_PACKED GfxFontChunkPayload    { uint8_t slot; uint32_t offset; /* bytes follow */ };
+// ── Pixel readback (0x0C / 0x0D) ──────────────────────────────────────────────
+// The display answers from its picture at the size given to begin() (not the phone's screen
+// pixels), in the current rotation, so pixel (x, y) is the sketch's pixel (x, y).  The
+// rectangle may run off the screen: pixels outside it read as 0.  Pixels are RGB565, row-major
+// over the rectangle.  The checksum is CRC-32 (zlib) of them as little-endian bytes, the same
+// as ESP32PhoneDisplay::pixelChecksum().  id is echoed in the answer.
+struct GFX_PACKED GfxReadRectPayload       { uint8_t id; int16_t x; int16_t y; int16_t w; int16_t h; };
+
 // FONT_QUERY (displays with GFX_CAP_FONT_CACHE keep every font they receive, by fingerprint, across
 // connections and app launches).  For each item the display looks the fingerprint up: if it keeps
 // that font, it puts it in the slot now, as if FONT_DEFINE had sent it; if not, it empties the slot.

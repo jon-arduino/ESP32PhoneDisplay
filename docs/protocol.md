@@ -49,6 +49,8 @@ Colors are **RGB565** uint16 little-endian.
 | 0x05 | SET_ROTATION    | r(1)                           | 0-3, same as Adafruit_GFX     |
 | 0x06 | INVERT_DISPLAY  | invert(1)                      | 0=normal, 1=inverted           |
 | 0x0B | VERSION_QUERY   | none                           | Asks the display for its link protocol and features (see below) |
+| 0x0C | READ_CHECKSUM   | id(1) x(2) y(2) w(2) h(2)      | Asks for a CRC-32 of a rectangle of pixels (see Pixel readback) |
+| 0x0D | READ_PIXELS     | id(1) x(2) y(2) w(2) h(2)      | Asks for the pixels of a rectangle (see Pixel readback) |
 
 ### FLUSH behavior
 
@@ -201,6 +203,32 @@ iPhone sends nothing until it receives TOUCH_BEGIN.
 |------|---------|---------|-------|
 | 0xE3 | VERSION | major(1) minor(1) reserved(2, zero) caps(4, little-endian) | Answer to VERSION_QUERY |
 
+### Pixel readback
+
+Answers to `READ_CHECKSUM` (0x0C) and `READ_PIXELS` (0x0D). A display that has them sets
+`GFX_CAP_READBACK` (bit 8) in its `VERSION` answer.
+
+| Cmd  | Name           | Payload | Notes |
+|------|----------------|---------|-------|
+| 0xE4 | PIXEL_CHECKSUM | id(1) status(1) crc(4) | Answer to READ_CHECKSUM |
+| 0xE5 | PIXEL_DATA     | id(1) status(1) offset(4) then up to 240 pixels (2 bytes each) | Answer to READ_PIXELS, in as many frames as needed |
+
+- The display answers after it has drawn every command that came before the request, so the
+  answer shows exactly what the ESP drew up to that point.
+- Pixels come from the display's picture at the size given to BEGIN, in the current rotation,
+  before any scaling to the phone's screen: pixel (x, y) is the sketch's pixel (x, y).
+- The rectangle (x, y signed) may run off the screen; pixels outside it read as 0, as
+  `GFXcanvas16::getPixel()` does. Pixels are RGB565 little-endian, row-major over the rectangle.
+  After `invertDisplay(true)` they are the inverted colours that are shown.
+- `crc` is CRC-32 (zlib: reflected polynomial 0xEDB88320, start 0xFFFFFFFF, final inversion)
+  of those pixels as bytes, low byte first. `ESP32PhoneDisplay::pixelChecksum()` computes the same.
+- `offset` is the index of the frame's first pixel in the rectangle. Frames come in order; the
+  last one ends at w*h. At most 240 pixels per frame keeps every back-channel frame under 512
+  bytes, the ESP parser's buffer. Over BLE the app splits a frame into writes the link accepts.
+- `id` is copied from the request, so a late answer to an old request is ignored.
+- `status`: 0 = ok, 1 = no picture yet (no BEGIN), 2 = empty rectangle or more than 1,048,576
+  pixels. On an error, one frame with no pixels (`crc` and `offset` 0).
+
 ### Font cache reply
 
 | Cmd  | Name      | Payload | Notes |
@@ -251,7 +279,7 @@ When a display becomes available, `MultiTransport` sends `VERSION_QUERY` (0x0B) 
 | 5 | `GFX_CAP_FONTS`       | GFXfonts sent by the ESP (0x56, 0x5A, 0x5B) |
 | 6 | `GFX_CAP_UTF8`        | UTF-8 text (not supported yet) |
 | 7 | `GFX_CAP_ACKED_STREAM`| link protocol 1.1 acked stream and resume |
-| 8 | (reserved)            | pixel readback |
+| 8 | `GFX_CAP_READBACK`    | pixel readback: READ_CHECKSUM and READ_PIXELS (0x0C, 0x0D) |
 | 9 | `GFX_CAP_FONT_CACHE`  | keeps sent fonts by fingerprint, answers FONT_QUERY (0x5C) with FONT_HAVE (0xE6) |
 
 Unused bits are zero, and receivers ignore bits they do not know. A display that does not answer is a 1.0 device with unknown features: nothing is restricted and frames are sent as before. Displays must ignore commands they do not know, so the query is harmless to older apps and pages. With several displays, `MultiTransport::caps()` is the set every answering display has, and `protocolLevel()` is the lowest level. `ESP32PhoneDisplay` skips commands a display set has declared it cannot show (one warning per feature). Today that covers bitmaps, `setFont`, title, buttons and touch control.

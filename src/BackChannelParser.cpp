@@ -111,6 +111,12 @@ void BackChannelParser::dispatch(uint8_t cmd, const uint8_t *payload, size_t pay
             }
             break;
 
+        case BC_CMD_PIXEL_CHECKSUM:
+        case BC_CMD_PIXEL_DATA:
+            _stats.pixelReplies++;
+            if (payload && _pixelCallback) _pixelCallback(cmd, payload, payloadLen);
+            break;
+
         case BC_CMD_FONT_HAVE:
             if (payload && payloadLen >= BC_FONT_HAVE_PAYLOAD_LEN) {
                 _stats.fontReplies++;

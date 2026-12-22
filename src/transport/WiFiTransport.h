@@ -122,6 +122,10 @@ public:
     void onRedrawRequest(std::function<void()> cb) override { _bc.onRedrawRequest(cb); }
     void onDisplayAvailable(std::function<void(bool)> cb) override { _bc.onDisplayAvailable(cb); }
     void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _bc.onVersion(cb); }
+    void onPixelReply(PixelReplyFn cb) override {
+        _bc.onPixelReply([cb](uint8_t cmd, const uint8_t *p, size_t n) { if (cb) cb(0, cmd, p, n); });
+    }
+
     void onFontReply(FontReplyFn cb) override {
         _bc.onFontReply([cb](const uint8_t *p, size_t n) { if (cb) cb(0, p, n); });
     }

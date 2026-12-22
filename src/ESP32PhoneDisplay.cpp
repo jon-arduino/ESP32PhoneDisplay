@@ -45,6 +45,7 @@ static uint32_t capForCmd(uint8_t cmd)
         case GFX_CMD_SET_TITLE:                                        return GFX_CAP_TITLE;
         case GFX_CMD_CLEAR_BUTTONS: case GFX_CMD_ADD_BUTTON:           return GFX_CAP_KEYS;
         case GFX_CMD_TOUCH_BEGIN: case GFX_CMD_TOUCH_END: case GFX_CMD_TOUCH_DELAY: return GFX_CAP_TOUCH;
+        case GFX_CMD_READ_CHECKSUM: case GFX_CMD_READ_PIXELS:          return GFX_CAP_READBACK;
         default:                                                       return 0;
     }
 }
@@ -869,4 +870,162 @@ void ESP32PhoneDisplay::getTextBounds(const char *str, int16_t x, int16_t y,
 
     if (maxX >= minX) { *x1 = minX; *w = (uint16_t)(maxX - minX + 1); }
     if (maxY >= minY) { *y1 = minY; *h = (uint16_t)(maxY - minY + 1); }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Pixel readback
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Local status codes, beside the display's BC_PIXEL_* (0..2).
+static constexpr uint8_t RD_TIMEOUT  = 0xF0;
+static constexpr uint8_t RD_LOST     = 0xF1;    // a part of the pixels went missing
+
+static constexpr uint32_t RD_MAX_PIXELS = 1u << 20;   // the app answers at most this many
+
+uint32_t ESP32PhoneDisplay::pixelChecksum(const uint16_t *pixels, size_t count)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; pixels && i < count; i++) {
+        crcAdd(crc, pixels[i] & 0xFF);
+        crcAdd(crc, pixels[i] >> 8);
+    }
+    return ~crc;
+}
+
+uint32_t ESP32PhoneDisplay::pixelChecksum(GFXcanvas16 &canvas, int16_t x, int16_t y, int16_t w, int16_t h)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for (int32_t j = 0; j < h; j++) {
+        for (int32_t i = 0; i < w; i++) {
+            int32_t px = x + i, py = y + j;
+            uint16_t v = 0;                                   // outside: 0, like the phone
+            if (px >= 0 && py >= 0 && px < canvas.width() && py < canvas.height())
+                v = canvas.getPixel((int16_t)px, (int16_t)py);
+            crcAdd(crc, v & 0xFF);
+            crcAdd(crc, v >> 8);
+        }
+    }
+    return ~crc;
+}
+
+bool ESP32PhoneDisplay::readChecksum(int16_t x, int16_t y, int16_t w, int16_t h, uint32_t *crc,
+                                     uint32_t timeoutMs)
+{
+    return readRect(GFX_CMD_READ_CHECKSUM, x, y, w, h, nullptr, crc, timeoutMs);
+}
+
+bool ESP32PhoneDisplay::readPixels(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t *buf,
+                                   uint32_t timeoutMs)
+{
+    return readRect(GFX_CMD_READ_PIXELS, x, y, w, h, buf, nullptr, timeoutMs);
+}
+
+// Runs in the transport's receive task.
+void ESP32PhoneDisplay::pixelReply(uint8_t source, uint8_t cmd, const uint8_t *p, size_t n)
+{
+    std::lock_guard<std::mutex> g(_rdLock);
+    ReadState &r = _rd;
+    if (!r.active || r.done || cmd != r.cmd || n < 2 || p[0] != r.id) return;   // stale or not ours
+    if (r.source < 0) r.source = source;
+    else if (r.source != source) return;                // a second display answering: ignore it
+    r.lastMs = millis();
+
+    if (p[1] != BC_PIXEL_OK) { r.status = p[1]; r.done = true; return; }
+
+    if (cmd == BC_CMD_PIXEL_CHECKSUM) {
+        if (n < 6) return;
+        r.crc = (uint32_t)p[2] | ((uint32_t)p[3] << 8) | ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 24);
+        r.status = BC_PIXEL_OK;
+        r.done   = true;
+        return;
+    }
+
+    // BC_CMD_PIXEL_DATA: offset(u32) then pixels, in order.
+    if (n < 6) return;
+    uint32_t off   = (uint32_t)p[2] | ((uint32_t)p[3] << 8) | ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 24);
+    uint32_t count = (uint32_t)(n - 6) / 2;
+    if (off != r.got || off + count > r.total) { r.status = RD_LOST; r.done = true; return; }
+    const uint8_t *px = p + 6;
+    for (uint32_t i = 0; i < count; i++)
+        r.buf[off + i] = (uint16_t)px[2 * i] | ((uint16_t)px[2 * i + 1] << 8);
+    r.got += count;
+    if (r.got == r.total) { r.status = BC_PIXEL_OK; r.done = true; }
+}
+
+bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, int16_t h,
+                                 uint16_t *buf, uint32_t *crc, uint32_t timeoutMs)
+{
+    const char *what = (cmd == GFX_CMD_READ_CHECKSUM) ? "readChecksum" : "readPixels";
+    if (w <= 0 || h <= 0 || (uint32_t)w * (uint32_t)h > RD_MAX_PIXELS ||
+        (cmd == GFX_CMD_READ_PIXELS ? !buf : !crc)) {
+        Serial.printf("[GFX] %s: bad rectangle %d x %d or no buffer\n", what, (int)w, (int)h);
+        return false;
+    }
+    if (!supports(GFX_CAP_READBACK)) {
+        Serial.printf("[GFX] %s: the connected display has no pixel readback (update the app)\n", what);
+        return false;
+    }
+    if (!_transport.canSend()) {
+        Serial.printf("[GFX] %s: no display connected\n", what);
+        return false;
+    }
+    if (!_rdHooked) {
+        _rdHooked = true;
+        _transport.onPixelReply([this](uint8_t s, uint8_t c, const uint8_t *p, size_t n) { pixelReply(s, c, p, n); });
+    }
+
+    flush();                                            // everything drawn so far goes first
+
+    GfxReadRectPayload req;
+    {
+        std::lock_guard<std::mutex> g(_rdLock);
+        if (++_rdId == 0) _rdId = 1;
+        _rd        = ReadState{};
+        _rd.active = true;
+        _rd.id     = _rdId;
+        _rd.cmd    = (cmd == GFX_CMD_READ_CHECKSUM) ? BC_CMD_PIXEL_CHECKSUM : BC_CMD_PIXEL_DATA;
+        _rd.buf    = buf;
+        _rd.total  = (uint32_t)w * (uint32_t)h;
+        _rd.lastMs = millis();
+        req = GfxReadRectPayload{ _rdId, x, y, w, h };
+    }
+    sendCommand(cmd, &req, sizeof(req));
+    _transport.flush();
+
+    // Wait for the answer.  The clock restarts with every part that arrives.
+    while (true) {
+        {
+            std::lock_guard<std::mutex> g(_rdLock);
+            if (_rd.done) break;
+            if (millis() - _rd.lastMs >= timeoutMs) { _rd.status = RD_TIMEOUT; break; }
+        }
+        delay(1);
+    }
+
+    uint8_t  status;
+    uint32_t got, total, sum;
+    {
+        std::lock_guard<std::mutex> g(_rdLock);
+        _rd.active = false;                             // late parts are ignored from here on
+        status = _rd.status; got = _rd.got; total = _rd.total; sum = _rd.crc;
+    }
+
+    switch (status) {
+        case BC_PIXEL_OK:
+            if (crc) *crc = sum;
+            return true;
+        case BC_PIXEL_NO_SURFACE:
+            Serial.printf("[GFX] %s: the display has no picture yet (call begin() first)\n", what); break;
+        case BC_PIXEL_BAD_RECT:
+            Serial.printf("[GFX] %s: the display refused the rectangle %d,%d %d x %d\n", what, (int)x, (int)y, (int)w, (int)h); break;
+        case RD_TIMEOUT:
+            Serial.printf("[GFX] %s: no answer from the display for %u ms (%u of %u pixels)\n", what,
+                          (unsigned)timeoutMs, (unsigned)got, (unsigned)total); break;
+        case RD_LOST:
+            Serial.printf("[GFX] %s: part of the answer went missing after %u of %u pixels\n", what,
+                          (unsigned)got, (unsigned)total); break;
+        default:
+            Serial.printf("[GFX] %s: the display answered with error %u\n", what, (unsigned)status); break;
+    }
+    return false;
 }

@@ -186,6 +186,23 @@ Colors are 16-bit RGB565, same as Adafruit_GFX:
 #define MAGENTA 0xF81F
 ```
 
+#### Reading back what the phone shows
+
+For tests that check themselves. The phone answers from its picture at the size given to
+`begin()`, before the app scales it up, so pixel (x, y) is your pixel (x, y) and lines up with a
+`GFXcanvas16` of the same size.
+
+```cpp
+bool readChecksum(int16_t x, int16_t y, int16_t w, int16_t h, uint32_t *crc, uint32_t timeoutMs = 2000);
+bool readPixels  (int16_t x, int16_t y, int16_t w, int16_t h, uint16_t *buf, uint32_t timeoutMs = 2000);
+static uint32_t pixelChecksum(GFXcanvas16 &canvas, int16_t x, int16_t y, int16_t w, int16_t h);
+static uint32_t pixelChecksum(const uint16_t *pixels, size_t count);
+```
+
+`readChecksum()` is cheap enough to run after every test page; `readPixels()` returns 2 bytes a
+pixel, so read only the part that differs. Both flush first and wait for the answer. See
+`examples/BLE_SelfTest`, which draws pages into a canvas and on the phone and compares them.
+
 ---
 
 ### BleTransport
@@ -640,6 +657,7 @@ void loop() {
 | `GFX_Pointer` | BLE | Adafruit_GFX pointer / compat-layer demo |
 | `Phone_Bitmaps`, `Phone_Bitmaps_bt` | WiFi / BLE | 1-bit, RGB565 and grayscale bitmaps |
 | `BLE_protocol_diagnostic` | BLE | Protocol smoke test and back-channel counters |
+| `BLE_SelfTest` | BLE | Regression test: draws pages on the phone and into a `GFXcanvas16`, reads the phone's pixels back and prints PASS/FAIL per page |
 | `CustomTransport` | Custom | Shows how to implement GraphicsTransport |
 
 ---

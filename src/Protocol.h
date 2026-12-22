@@ -47,6 +47,19 @@ static constexpr uint8_t BC_CMD_FLUSH_DONE = 0xE2;
 static constexpr uint8_t BC_CMD_VERSION = 0xE3;
 static constexpr uint8_t BC_VERSION_PAYLOAD_LEN = 8;
 
+// Answers to GFX_CMD_READ_CHECKSUM / GFX_CMD_READ_PIXELS (GraphicsProtocol.h).
+//   PIXEL_CHECKSUM  id(u8) status(u8) crc(u32 LE)
+//   PIXEL_DATA      id(u8) status(u8) offset(u32 LE) then up to GFX_READBACK_CHUNK_PIXELS
+//                   RGB565 pixels (u16 LE).  offset = index of the first pixel in the rectangle.
+//                   The frames come in order; the last one ends at w*h.  On error: one frame,
+//                   no pixels.
+static constexpr uint8_t BC_CMD_PIXEL_CHECKSUM = 0xE4;
+static constexpr uint8_t BC_CMD_PIXEL_DATA     = 0xE5;
+static constexpr uint8_t BC_PIXEL_OK          = 0;   // status values
+static constexpr uint8_t BC_PIXEL_NO_SURFACE  = 1;   // display has no picture yet (no begin())
+static constexpr uint8_t BC_PIXEL_BAD_RECT    = 2;   // empty or too big a rectangle
+static constexpr uint16_t GFX_READBACK_CHUNK_PIXELS = 240;   // most pixels in one PIXEL_DATA frame
+
 // Reply to GFX_CMD_FONT_QUERY (GraphicsProtocol.h).  Payload 2 bytes: id(u8, echoed) have(u8):
 // bit k set = the display keeps the font of item k and has put it in that item's slot.
 static constexpr uint8_t BC_CMD_FONT_HAVE = 0xE6;
@@ -67,7 +80,7 @@ static constexpr uint32_t GFX_CAP_TITLE       = 1u << 4;
 static constexpr uint32_t GFX_CAP_FONTS       = 1u << 5;   // GFXfonts sent by the ESP (0x56, 0x5A, 0x5B)
 static constexpr uint32_t GFX_CAP_UTF8        = 1u << 6;   // UTF-8 text (issue #6)
 static constexpr uint32_t GFX_CAP_ACKED_STREAM = 1u << 7;  // link protocol 1.1
-// Bit 8 is reserved for pixel readback.
+static constexpr uint32_t GFX_CAP_READBACK    = 1u << 8;   // answers READ_CHECKSUM / READ_PIXELS (0x0C, 0x0D)
 static constexpr uint32_t GFX_CAP_FONT_CACHE  = 1u << 9;   // keeps sent fonts, answers FONT_QUERY (0x5C)
 // What the shipped apps do today:
 static constexpr uint32_t GFX_CAPS_BASELINE = 0x1F;
