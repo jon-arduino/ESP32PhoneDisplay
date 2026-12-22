@@ -8,7 +8,7 @@ BLE and responds to toolbar button presses.
 - Minimal sketch structure for ESP32PhoneDisplay
 - Safe cross-core signalling — BLE callbacks fire on core 0, display calls
   must happen on the Arduino loop task (core 1)
-- `onRedrawRequest` and `onSubscribed` — when to use each
+- `onRedrawRequest` and `onConnected` / `onDisconnected` — when to use each
 - Session API — `setTitle()`, `setButton1()`, `setButton2()`
 - `flush()` — explicit vs auto-flush
 
@@ -33,7 +33,7 @@ screen. When BLE reconnects, or when the user switches away from the
 RemoteGraphics app and back, the iPhone sends `BC_CMD_REDRAW_REQUEST` to ask
 the ESP32 to rebuild the full display from current state.
 
-`onSubscribed(true)` alone cannot cover the app-switching case (BLE was
+`onConnected` alone cannot cover the app-switching case (BLE was
 never dropped). Register `onRedrawRequest` and set your draw flag there if
 you want the display to stay correct across reconnects and app switching.
 
@@ -43,15 +43,15 @@ For the full explanation including background rendering behavior see
 ```
 iPhone app                    ESP32
     |                           |
-    |-- BLE connect ----------->|  onSubscribed(true) → _paused = false
+    |-- BLE connect ----------->|  onConnected()      → _paused = false
     |-- BC_CMD_REDRAW_REQUEST ->|  onRedrawRequest()  → _drawPending = true
     |<-- full screen redraw ----|
     |                           |
     |-- T1/T2 press ----------->|  onKey()            → _keyPending = key
     |<-- banner update ----------|
     |                           |
-    |-- BLE disconnect -------->|  onSubscribed(false)→ _paused = true
-    |-- BLE reconnect --------->|  onSubscribed(true) → _paused = false
+    |-- BLE disconnect -------->|  onDisconnected()   → _paused = true
+    |-- BLE reconnect --------->|  onConnected()      → _paused = false
     |-- BC_CMD_REDRAW_REQUEST ->|  onRedrawRequest()  → _drawPending = true
     |<-- full screen redraw ----|
     |                           |
@@ -70,7 +70,7 @@ iPhone app                    ESP32
 |                                           | `ESP32PhoneDisplay display(transport);`  |
 | `display.initR(INITR_BLACKTAB);`          | `transport.begin();` + wait for connect  |
 | `display.fillScreen(BLACK);`              | `display.fillScreen(BLACK);` — identical |
-| *(always ready)*                          | `onRedrawRequest` / `onSubscribed`       |
+| *(always ready)*                          | `onRedrawRequest` / `onConnected`        |
 | *(no equivalent)*                         | `display.flush();`                       |
 | `fillRect / drawCircle / print / ...`     | **identical — no changes needed**        |
 

@@ -25,6 +25,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `SET_FONT` fontId is now 0 = built-in font or 1..8 = a sent font slot (was 1 for any font, which no display could draw). Bit 15 means "select without the 6-pixel baseline move" and is used when the library re-selects a font after a reconnect.
 
 ### Fixed
+- Examples `BandwidthTest`, `CustomTransport` and `BLE_protocol_diagnostic` compile again: they still called `clear()` and `onSubscribed()`, which the library no longer has.
 - `extras/hosttest/Makefile` failed on the first run after cloning Adafruit-GFX-Library, which now keeps its sources in `src/`.
 
 ## [1.2.0] - 2026-12-12

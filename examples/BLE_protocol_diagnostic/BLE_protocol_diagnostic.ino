@@ -17,7 +17,7 @@
 //     onDisplayAvailable(true)). On fresh connect, only onDisplayAvailable
 //     fires — not onRedrawRequest.
 //
-//   onSubscribed — GATT-level BLE connect/disconnect. Kept as fallback for
+//   onConnected / onDisconnected — BLE link up / down. Kept as fallback for
 //     older app versions that don't send BC_CMD_DISPLAY_AVAILABLE. A
 //     double-draw if both fire is harmless.
 //
@@ -96,14 +96,15 @@ void setup()
         _drawPending     = true;
     });
 
-    // onSubscribed — GATT-level BLE connect (true) / disconnect (false).
+    // onConnected / onDisconnected — BLE link up / down.
     // Kept as fallback for older app versions that don't send
     // BC_CMD_DISPLAY_AVAILABLE. Double-draw if both fire is harmless.
     // #Ported: no equivalent.
-    transport.onSubscribed([](bool ready) {
-        if (ready) { _paused = false; _drawPending = true; }
-        else         _paused = true;
+    transport.onConnected([]() {
+        _paused      = false;
+        _drawPending = true;
     });
+    transport.onDisconnected([]() { _paused = true; });
 
     // onKey — T1 ('1') or T2 ('2') toolbar button pressed.
     // Triggers clean full redraw — clears all badges for next test.
@@ -162,7 +163,7 @@ void loop()
         else if (redraw)
             Serial.println("[Display] onRedrawRequest");
         else
-            Serial.println("[Display] onSubscribed fallback");
+            Serial.println("[Display] onConnected fallback");
         Serial.flush();
 
         drawScreen(dispAvail, redraw);
