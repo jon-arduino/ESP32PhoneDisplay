@@ -134,8 +134,10 @@ void setup() {
 }
 ```
 
-The API is identical to Adafruit_GFX except `Adafruit_GFX*` pointer
-compatibility is lost. If you need that, stay on `ESP32PhoneDisplay_Compat`.
+The function names and arguments are Adafruit_GFX's, but some newer functions are
+missing (ellipses, rotated rectangles, some helpers) and it cannot be passed as an
+`Adafruit_GFX*`. [adafruit-gfx-compatibility.md](adafruit-gfx-compatibility.md) has
+the full list. If you need those, use `ESP32PhoneDisplay_Compat`.
 
 ### When compat mode overhead matters
 
@@ -208,9 +210,10 @@ void setup() {
 ```
 
 Commands from both objects flow into the same BLE stream in call order.
-`getTextBounds()` for text centering math should be called on `tft` — it is
-pure local Adafruit_GFX arithmetic and sends no BLE commands. `ESP32PhoneDisplay`
-has no equivalent since it does not subclass Adafruit_GFX.
+Call `getTextBounds()` on the object you print the text with: each keeps its own
+font, text size and wrap setting. Both do the arithmetic on the ESP32 and send
+nothing. For text that wraps, see the known problem in
+[adafruit-gfx-compatibility.md](adafruit-gfx-compatibility.md).
 
 ### Display size and scaling
 
@@ -263,12 +266,16 @@ your virtual resolution to get the line weight you want.
 
 `setRotation(r)` rotates the virtual canvas (0 = portrait, 1 = landscape
 90° clockwise, 2 = portrait flipped, 3 = landscape 90° counter-clockwise).
-Swap width and height in `begin()` when using landscape:
+Give `begin()` the size before rotation, as for a TFT; `width()` and `height()`
+swap for rotations 1 and 3:
 
 ```cpp
-display.begin(320, 240);   // landscape — wider than tall
-display.setRotation(1);
+display.begin(240, 320);
+display.setRotation(1);    // now 320 wide, 240 tall
 ```
+
+`ESP32PhoneDisplay_Compat` cannot rotate the display in 1.3; give its constructor a
+landscape size instead.
 
 ### flush()
 

@@ -8,7 +8,7 @@ The library speaks directly to the **RemoteGraphics iOS app** (available on the 
 
 ## Features
 
-- **Adafruit GFX–compatible API** — pixels, lines, rectangles, circles, triangles, text, bitmaps
+- **Adafruit GFX–compatible API** — pixels, lines, rectangles, circles, triangles, text, custom fonts, bitmaps. Not yet the newer shapes (ellipses, rotated rectangles) and some helpers: see [what is supported](docs/adafruit-gfx-compatibility.md)
 - **BLE and WiFi transports** — BLE for zero-config simplicity, WiFi for high throughput
 - **MultiTransport** — up to four displays at once (iPhone over BLE, iPhone over WiFi, a browser, a real TFT), one drawing call for all of them
 - **DualTransport** *(deprecated, use MultiTransport)* — advertise BLE and WiFi simultaneously, switch seamlessly
@@ -121,7 +121,7 @@ ESP32PhoneDisplay display(transport);
 
 ```cpp
 void begin(uint16_t w, uint16_t h);   // call once after transport connects
-void clear(Color color = 0x0000);     // fill screen, reset cursor
+void fillScreen(Color color = 0x0000);
 void flush();   // send GFX_CMD_FLUSH to phone + force immediate BLE send
 void setRotation(uint8_t r);          // 0–3 (0 = portrait)
 void invertDisplay(bool invert);
@@ -130,6 +130,9 @@ uint16_t height();
 ```
 
 #### Drawing
+
+The full list, with what is missing compared to Adafruit_GFX, is in
+[docs/adafruit-gfx-compatibility.md](docs/adafruit-gfx-compatibility.md).
 
 ```cpp
 // Pixels & lines
@@ -159,7 +162,7 @@ void drawBitmap(int16_t x, int16_t y, const uint8_t *bitmap,
 
 #### Text
 
-Compatible with Adafruit_GFX text API. `print()` and `println()` work normally.
+Same names and behaviour as Adafruit_GFX. `print()` and `println()` work normally.
 
 ```cpp
 void setCursor(int16_t x, int16_t y);
@@ -183,8 +186,8 @@ FontStats fontStats() const;           // fonts asked about, kept by the phone, 
 ```
 
 Call `setFont()` from `loop()`, not from a transport callback, because it may wait for the
-answer. Apps without fonts get the built-in font, as before. The web page (WiFi browser viewer)
-does not draw sent fonts yet. See `examples/BLE_TftFontTest`.
+answer. Apps without fonts get the built-in font, as before. The web page draws and keeps fonts
+too, from ESP32WebDisplay 1.3. See `examples/BLE_TftFontTest`.
 
 #### Colors
 

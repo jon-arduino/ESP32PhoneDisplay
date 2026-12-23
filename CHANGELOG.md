@@ -4,6 +4,14 @@ All notable changes to ESP32PhoneDisplay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `docs/adafruit-gfx-compatibility.md`: which Adafruit_GFX functions work, which are missing, what differs, and the known problems in 1.3. `docs/plans/FullGfxPlan.md`: the plan for full compatibility in 1.4.
+
+### Fixed
+- Docs: the README listed `clear()`, which no longer exists, and said the web page does not draw fonts; `docs/porting.md` said the API is identical to Adafruit_GFX and had a landscape example with width and height swapped.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added
