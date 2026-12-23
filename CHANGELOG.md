@@ -4,7 +4,7 @@ All notable changes to ESP32PhoneDisplay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-22
 
 ### Added
 - Pixel readback, so tests can check what the phone shows: `readChecksum(x, y, w, h, &crc)` and `readPixels(x, y, w, h, buf)` (`GFX_CMD_READ_CHECKSUM` 0x0C, `GFX_CMD_READ_PIXELS` 0x0D; answers `BC_CMD_PIXEL_CHECKSUM` 0xE4 and `BC_CMD_PIXEL_DATA` 0xE5). The phone answers from its picture at the `begin()` size, before scaling, after drawing everything sent before the request, so the pixels line up 1:1 with a `GFXcanvas16`. `pixelChecksum()` computes the same CRC-32 for a canvas or a buffer. Displays declare it with `GFX_CAP_READBACK` (bit 8). New optional virtual `GraphicsTransport::onPixelReply()` (BLE, WiFi, `MultiTransport`, `DualTransport`). The back-channel parser buffer grows from 16 to 512 bytes for the pixel frames.
@@ -32,6 +32,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `extras/hosttest/Makefile` failed on the first run after cloning Adafruit-GFX-Library, which now keeps its sources in `src/`.
 
 ## [1.2.0] - 2026-12-12
+
+Never tagged or published in the Arduino Library Manager; everything here is part of 1.3.0.
 
 ### Added
 - Connection-loss handling that is the same on BLE and WiFi: the phone resets to a blank display on every (re)connect and the sketch repaints from its own model in `onDisplayAvailable(true)`; `TOUCH_BEGIN` (`ts.begin`) sent last is the "display current" handshake.
