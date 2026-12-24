@@ -41,7 +41,7 @@ static const Demo DEMOS[] = {
     { "Clock",         240, 320, [] { tft_clock::reset(); tft_clock::setup(); }, tft_clock::loop },
     { "Meters",        240, 320, [] { tft_meters::reset(); tft_meters::setup(); }, tft_meters::loop },
     { "Meter",         240, 320, [] { tft_meter_linear::reset(); tft_meter_linear::setup(); }, tft_meter_linear::loop },
-    { "Mandelbrot",    320, 600, mandelbrot::start, mandelbrot::step },
+    { "Mandelbrot",    mandelbrot::DISP_W, mandelbrot::DISP_H, mandelbrot::start, mandelbrot::step },
 };
 constexpr uint8_t DEMO_COUNT = sizeof(DEMOS) / sizeof(DEMOS[0]);
 

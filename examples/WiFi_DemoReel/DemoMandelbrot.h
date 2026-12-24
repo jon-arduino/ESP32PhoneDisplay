@@ -6,7 +6,7 @@
 
 namespace mandelbrot {
 
-constexpr int16_t  DISP_W = 320, DISP_H = 600;
+constexpr int16_t  DISP_W = 960, DISP_H = 1800;   // any size works; the app scales it
 
 constexpr int MAX_ITER = 64;
 static int16_t row = 0;
@@ -37,7 +37,7 @@ static void start() { row = 0; display.fillScreen(TFT_BLACK); }
 
 static void step()
 {
-    for (int k = 0; k < 4 && row < DISP_H; k++, row++) {
+    for (int k = 0; k < 8 && row < DISP_H; k++, row++) {
         const float scale = 2.7f / DISP_H;                 // same scale on both axes
         const float cr = -2.05f + row * scale;
         int16_t runStart = 0;

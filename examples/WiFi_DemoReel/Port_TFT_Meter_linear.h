@@ -1,5 +1,5 @@
 // Generated from TFT_eSPI (commit 16e3759) examples/320 x 240/TFT_Meter_linear/TFT_Meter_linear.ino, see LICENSE-TFT_eSPI.txt
-// Changes from the original: includes and display declaration; namespace, prototypes and reset() added for the reel.
+// Changes from the original: includes and display declaration; namespace, prototypes and reset() added for the reel. Needle base is scaled before its 1-pixel offsets, so the three lines touch.
 #pragma once
 #include "PhoneTFT.h"
 
@@ -191,9 +191,12 @@ void plotNeedle(int value, byte ms_delay)
     float tx = tan((sdeg + 90) * 0.0174532925);
 
     // Erase old needle image
-    tft.drawLine(M_SIZE*(120 + 20 * ltx - 1), M_SIZE*(140 - 20), osx - 1, osy, TFT_WHITE);
-    tft.drawLine(M_SIZE*(120 + 20 * ltx), M_SIZE*(140 - 20), osx, osy, TFT_WHITE);
-    tft.drawLine(M_SIZE*(120 + 20 * ltx + 1), M_SIZE*(140 - 20), osx + 1, osy, TFT_WHITE);
+    {
+      const int16_t bx = M_SIZE*(120 + 20 * ltx);   // scale first, then offset by 1 px
+      tft.drawLine(bx - 1, M_SIZE*(140 - 20), osx - 1, osy, TFT_WHITE);
+      tft.drawLine(bx, M_SIZE*(140 - 20), osx, osy, TFT_WHITE);
+      tft.drawLine(bx + 1, M_SIZE*(140 - 20), osx + 1, osy, TFT_WHITE);
+    }
 
     // Re-plot text under needle
     tft.setTextColor(TFT_BLACK);
@@ -206,9 +209,12 @@ void plotNeedle(int value, byte ms_delay)
 
     // Draw the needle in the new postion, magenta makes needle a bit bolder
     // draws 3 lines to thicken needle
-    tft.drawLine(M_SIZE*(120 + 20 * ltx - 1), M_SIZE*(140 - 20), osx - 1, osy, TFT_RED);
-    tft.drawLine(M_SIZE*(120 + 20 * ltx), M_SIZE*(140 - 20), osx, osy, TFT_MAGENTA);
-    tft.drawLine(M_SIZE*(120 + 20 * ltx + 1), M_SIZE*(140 - 20), osx + 1, osy, TFT_RED);
+    {
+      const int16_t bx = M_SIZE*(120 + 20 * ltx);   // scale first, then offset by 1 px
+      tft.drawLine(bx - 1, M_SIZE*(140 - 20), osx - 1, osy, TFT_RED);
+      tft.drawLine(bx, M_SIZE*(140 - 20), osx, osy, TFT_MAGENTA);
+      tft.drawLine(bx + 1, M_SIZE*(140 - 20), osx + 1, osy, TFT_RED);
+    }
 
     // Slow needle down slightly as it approaches new postion
     if (abs(old_analog - value) < 10) ms_delay += ms_delay / 5;
