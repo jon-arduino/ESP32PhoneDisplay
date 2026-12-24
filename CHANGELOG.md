@@ -7,6 +7,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Example `WiFi_DemoReel`: Breakout, the `graphicstest` pages, a clock, meters and the Mandelbrot set over WiFi, with Next and Hold toolbar buttons. WiFi details go in a `secrets.h` that git ignores.
 - `docs/adafruit-gfx-compatibility.md`: which Adafruit_GFX functions work, which are missing, what differs, and the known problems in 1.3. `docs/plans/FullGfxPlan.md`: the plan for full compatibility in 1.4.
 
 ### Fixed

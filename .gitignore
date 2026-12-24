@@ -3,3 +3,6 @@
 .pio/
 .vscode/
 *.log
+
+# WiFi credentials
+secrets.h
