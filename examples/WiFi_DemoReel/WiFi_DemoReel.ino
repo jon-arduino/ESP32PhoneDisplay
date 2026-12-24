@@ -1,5 +1,6 @@
-// WiFi_DemoReel — Breakout and some classic Adafruit_GFX / TFT_eSPI demos on an
-// iPhone over WiFi.
+// WiFi_DemoReel — classic demo sketches, ported from their sources, on an iPhone
+// or iPad over WiFi.  Each Port_*.h is the original sketch with only what was
+// needed to run it here; its first lines list the changes.
 //
 // Setup: copy secrets.h.example to secrets.h, fill in your network, flash, then
 // pick "remotegfx-demo" in the RemoteGFX app's WiFi list.
@@ -12,6 +13,7 @@
 #include <ESP32PhoneDisplay.h>
 #include <transport/WiFiTransport.h>
 #include <touch/RemoteTouchScreen.h>
+#include "PhoneTFT.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -20,23 +22,26 @@
 #endif
 
 WiFiTransport     transport(WIFI_SSID, WIFI_PASSWORD, "remotegfx-demo");
-ESP32PhoneDisplay display(transport);
+PhoneTFT          display(transport);
 RemoteTouchScreen ts(transport);
 
-#include "DemoBreakout.h"
-#include "DemoGraphicsTest.h"
-#include "DemoClock.h"
-#include "DemoMeters.h"
+#include "Port_Breakout2.h"
+#include "Port_graphicstest.h"
+#include "Port_TFT_Clock.h"
+#include "Port_TFT_Meters.h"
+#include "Port_TFT_Meter_linear.h"
 #include "DemoMandelbrot.h"
 
-struct Demo { const char *title; void (*start)(); void (*step)(); };
+// w/h: the screen each sketch was written for (before its own setRotation()).
+struct Demo { const char *title; uint16_t w, h; void (*start)(); void (*step)(); };
 
 static const Demo DEMOS[] = {
-    { "Breakout",      breakout::start,     breakout::step },
-    { "Graphics Test", graphicstest::start, graphicstest::step },
-    { "Clock",         clockdemo::start,    clockdemo::step },
-    { "Meters",        meters::start,       meters::step },
-    { "Mandelbrot",    mandelbrot::start,   mandelbrot::step },
+    { "Breakout",      240, 320, breakout2::setup, breakout2::loop },
+    { "Graphics Test", 240, 320, gfxtest::setup,   gfxtest::loop },
+    { "Clock",         240, 320, [] { tft_clock::reset(); tft_clock::setup(); }, tft_clock::loop },
+    { "Meters",        240, 320, [] { tft_meters::reset(); tft_meters::setup(); }, tft_meters::loop },
+    { "Meter",         240, 320, [] { tft_meter_linear::reset(); tft_meter_linear::setup(); }, tft_meter_linear::loop },
+    { "Mandelbrot",    320, 600, mandelbrot::start, mandelbrot::step },
 };
 constexpr uint8_t DEMO_COUNT = sizeof(DEMOS) / sizeof(DEMOS[0]);
 
@@ -48,7 +53,15 @@ static bool    held = false;
 static void startDemo()
 {
     held = false;
-    display.setTitle(DEMOS[current].title);
+    const Demo &d = DEMOS[current];
+    display.begin(d.w, d.h);        // clears the title and buttons
+    display.setRotation(0);
+    display.setTextSize(1);
+    display.setTextWrap(true);
+    display.setTitle(d.title);
+    display.setButton1("Next");
+    display.setButton2("Hold");
+    ts.begin(TOUCH_MODE_RESISTIVE, 30);   // sent last: "the display is current"
     DEMOS[current].start();
     display.flush();
 }
@@ -81,11 +94,7 @@ void loop()
 
     if (redraw) {
         redraw = false;
-        display.begin(DISP_W, DISP_H);
-        display.setButton1("Next");
-        display.setButton2("Hold");
         startDemo();
-        ts.begin(TOUCH_MODE_RESISTIVE, 30);   // sent last: "the display is current"
     }
     if (next) {
         next = false;

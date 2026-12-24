@@ -1,18 +1,21 @@
 // The Mandelbrot set, drawn line by line with drawFastHLine(). The real axis
 // runs down the screen so that the whole set suits a portrait display.
 #pragma once
-#include "DemoCommon.h"
+#include "PhoneTFT.h"
+#include <math.h>
 
 namespace mandelbrot {
+
+constexpr int16_t  DISP_W = 320, DISP_H = 600;
 
 constexpr int MAX_ITER = 64;
 static int16_t row = 0;
 
 static uint16_t colour(int n)
 {
-    if (n >= MAX_ITER) return BLACK;
+    if (n >= MAX_ITER) return TFT_BLACK;
     const float t = sqrtf((float)n / MAX_ITER);
-    return rgb(9 * (1 - t) * t * t * t * 255,
+    return PhoneTFT::color565(9 * (1 - t) * t * t * t * 255,
                15 * (1 - t) * (1 - t) * t * t * 255,
                min(255.0f, 40 + 8.5f * (1 - t) * (1 - t) * (1 - t) * t * 255));
 }
@@ -30,7 +33,7 @@ static int iterations(float cr, float ci)
     return n;
 }
 
-static void start() { row = 0; display.fillScreen(BLACK); }
+static void start() { row = 0; display.fillScreen(TFT_BLACK); }
 
 static void step()
 {
