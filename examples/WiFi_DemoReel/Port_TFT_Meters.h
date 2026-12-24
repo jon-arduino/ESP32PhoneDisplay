@@ -1,12 +1,12 @@
 // Generated from TFT_eSPI (commit 16e3759) examples/320 x 240/TFT_Meters/TFT_Meters.ino, see LICENSE-TFT_eSPI.txt
-// Changes from the original: includes and display declaration; namespace, prototypes and reset() added for the reel.
+// Changes from the original: includes and display declaration; namespace, prototypes and reset() added for the reel. plotLinear() takes a const label (silences a compiler warning).
 #pragma once
 #include "PhoneTFT.h"
 
 namespace tft_meters {
 
 void analogMeter(); void plotNeedle(int value, byte ms_delay);
-void plotLinear(char *label, int x, int y); void plotPointer(void);
+void plotLinear(const char *label, int x, int y); void plotPointer(void);
 
 /*
   Example animated analogue meters using a ILI9341 TFT LCD screen
@@ -242,7 +242,7 @@ void plotNeedle(int value, byte ms_delay)
 // #########################################################################
 //  Draw a linear meter on the screen
 // #########################################################################
-void plotLinear(char *label, int x, int y)
+void plotLinear(const char *label, int x, int y)
 {
   int w = 36;
   tft.drawRect(x, y, w, 155, TFT_GREY);
