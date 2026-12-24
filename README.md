@@ -2,7 +2,9 @@
 
 Use an iPhone as a wireless display for your ESP32 project. Draw graphics, receive touch input, and build interactive UIs — all over BLE or WiFi, with no hardware display required.
 
-The library speaks directly to the **RemoteGraphics iOS app** (available on the App Store). The ESP32 sends compact binary drawing commands; the iPhone renders them full-screen in real time.
+The library speaks directly to the **RemoteGraphics iOS app** (coming soon to the App Store). The ESP32 sends compact binary drawing commands; the iPhone renders them full-screen in real time.
+
+**No app needed to start:** with the add-on library [ESP32WebDisplay](https://github.com/jon-arduino/ESP32WebDisplay), the ESP32 serves a web page that shows the same graphics and sends touch back. Open it in the browser of any phone, tablet or computer on the same WiFi network.
 
 ---
 
@@ -23,7 +25,7 @@ The library speaks directly to the **RemoteGraphics iOS app** (available on the 
 
 ### Hardware
 - ESP32 or ESP32-S3 (tested on Heltec WiFi LoRa 32 V3)
-- iPhone running the RemoteGraphics iOS app
+- A display: an iPhone running the RemoteGraphics iOS app (coming soon), or any web browser with [ESP32WebDisplay](https://github.com/jon-arduino/ESP32WebDisplay)
 
 ### Arduino Libraries
 - [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) — for `BleTransport` and `DualTransport`
@@ -731,7 +733,7 @@ lib_deps =
 
 ## iOS App
 
-Install **RemoteGraphics** from the App Store. The app supports:
+**RemoteGraphics** is coming soon to the App Store. Until then, use a web browser as the display (see the top of this page). The app supports:
 
 - BLE connection — tap BLE, select your device
 - WiFi connection — tap WiFi, enter hostname or IP
