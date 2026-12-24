@@ -22,10 +22,10 @@ static void hand(const Hand &h, uint16_t colour)
 static void hands(uint32_t t, bool erase)
 {
     const Hand hr  { (t % 43200) / 120.0f, 75, 7, WHITE };
-    const Hand min { (t % 3600) / 10.0f,  108, 5, WHITE };
+    const Hand mnt { (t % 3600) / 10.0f,  108, 5, WHITE };
     const Hand sec { (t % 60) * 6.0f,     112, 2, RED };
     hand(hr,  erase ? BLACK : hr.colour);
-    hand(min, erase ? BLACK : min.colour);
+    hand(mnt, erase ? BLACK : mnt.colour);
     hand(sec, erase ? BLACK : sec.colour);
 }
 
