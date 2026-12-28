@@ -2,6 +2,7 @@
   "s3": {
     "about": "ESP32-S3 DevKitC, N16R8 module (16 MB flash, 8 MB octal PSRAM)",
     "chip": "ESP32-S3",
+    "flags": ["-DBOARD_HAS_PSRAM"],
     "options": {
       "board": "esp32-s3-devkitc-1",
       "board_build.arduino.memory_type": "qio_opi",

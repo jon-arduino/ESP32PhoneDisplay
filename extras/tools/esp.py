@@ -32,6 +32,8 @@ CREDENTIALS = Path.home() / ".esp_wifi_credentials"
 PIO_HOME = Path.home() / ".platformio"
 BOARDS = json.loads((Path(__file__).with_name("boards.json")).read_text())
 ESPRESSIF_VID = 0x303A                                # the chip's own USB port
+# USB serial chips found on ESP boards: Espressif, CP210x, CH34x, FTDI
+BOARD_VIDS = {ESPRESSIF_VID, 0x10C4, 0x1A86, 0x0403}
 SUMMARY = r"\[SelfTest\] (\d+) passed, (\d+) failed, (\d+) errors"
 BUNDLE_ID = "jpl.RemoteGFX"
 
@@ -109,10 +111,14 @@ def pick_port(wanted):
             if p.device == wanted:
                 return p
         raise CannotRun(f"no USB serial port {wanted}")
+    # hubs and display adapters also show up as serial ports
+    others = [p.device for p in ports if p.vid not in BOARD_VIDS]
+    ports = [p for p in ports if p.vid in BOARD_VIDS]
     if len(ports) == 1:
         return ports[0]
     if not ports:
-        raise CannotRun("no board found on USB")
+        raise CannotRun("no board found on USB (a data cable?)" +
+                        (f"; other ports, use --port if one is it: {', '.join(others)}" if others else ""))
     raise CannotRun("more than one board; pick with --port: " + ", ".join(p.device for p in ports))
 
 
@@ -168,6 +174,7 @@ def prepare(example, board, port, flags=()):
     src = project / "src"
     shutil.rmtree(src, ignore_errors=True)
     src.mkdir(parents=True)
+    CACHE.chmod(0o700)                                  # sources and firmware hold the WiFi password
 
     cred = credentials()
     needs_wifi = False
@@ -203,7 +210,7 @@ def prepare(example, board, port, flags=()):
     if WEB.exists() and WEB in example.parents:
         deps += [f"symlink://{WEB}", "ESP32Async/ESPAsyncWebServer"]
 
-    flags = list(flags)
+    flags = list(flags) + BOARDS[board].get("flags", [])
     if port is not None and port.vid == ESPRESSIF_VID:
         flags.append("-DARDUINO_USB_CDC_ON_BOOT=1")
 
