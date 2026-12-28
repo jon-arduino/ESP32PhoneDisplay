@@ -5,6 +5,7 @@
     extras/tools/esp.py boards                   known boards (boards.json)
     extras/tools/esp.py build BLE_SelfTest       compile only (--all for every example)
     extras/tools/esp.py run WiFi_HelloWorld      compile, flash, show Serial (Ctrl-C ends)
+    extras/tools/esp.py run                      the same, picking the example from a menu
     extras/tools/esp.py test host|ble|wifi       regression tests
 
 The board is detected from the chip on USB; --board and --port override.
@@ -93,6 +94,28 @@ def find_example(name):
     if len(close) == 1:
         return ex[close[0]]
     raise CannotRun(f"no example '{name}'" + (f" (did you mean: {', '.join(close)})" if close else ""))
+
+
+def choose_example():
+    """Show a numbered list and return the name picked."""
+    if not sys.stdin.isatty():
+        raise CannotRun("which example? (see: esp.py list)")
+    names = list(examples())
+    for i, name in enumerate(names, 1):
+        say(f"{i:3}  {name}")
+    while True:
+        try:
+            answer = input("\nNumber or name (Enter to quit): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if not answer:
+            raise CannotRun("nothing chosen")
+        if answer.isdigit() and 1 <= int(answer) <= len(names):
+            return names[int(answer) - 1]
+        try:
+            return find_example(answer).name
+        except CannotRun as e:
+            say(e)
 
 
 # ── board and port ────────────────────────────────────────────────────────────
@@ -427,7 +450,7 @@ def main():
 
     if args.command == "build":
         if not args.all and not args.name:
-            raise CannotRun("which example? (or --all)")
+            args.name = choose_example()
         board, port = choose_board(args)
         chosen = examples().values() if args.all else [find_example(args.name)]
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -442,8 +465,7 @@ def main():
         return 1 if failed else 0
 
     if args.command == "run":
-        if not args.name:
-            raise CannotRun("which example?")
+        args.name = args.name or choose_example()
         example = find_example(args.name)
         board, port = choose_board(args)
         build(example, board, port, upload=True)
