@@ -26,6 +26,12 @@ trusted, in Developer Mode, with Bluetooth allowed for the app. `test ble --devi
 Bluetooth test. Use `--device NAME` if several are connected. Connecting by itself needs
 RemoteGFX branch `debug-autoconnect` until it is merged.
 
+## What you can run without the app source
+
+The iOS app's source (`RemoteGFX`) is private. Without it you can use `run`, `build`, `test host`,
+and `test ble` without `--device`, connecting by hand from the released app. `test wifi`,
+`test all` and `--device` build the app: without its source, the WiFi and device steps cannot run.
+
 ## Setup
 
 **Folders.** Keep the repositories side by side. The web examples and tests need

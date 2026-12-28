@@ -709,6 +709,18 @@ void loop() {
 
 ---
 
+### Building and running the examples
+
+`extras/tools/esp.py` builds, flashes and monitors any example on an ESP32-S3 or a classic ESP32
+DevKit, without a PlatformIO project of your own. It needs PlatformIO.
+
+    extras/tools/esp.py run          # pick an example from a menu
+
+It also runs the regression tests. The tests that build the iOS app need its source, which is not
+public. See [extras/tools/README.md](extras/tools/README.md).
+
+---
+
 ## Installation
 
 ### PlatformIO (recommended)
