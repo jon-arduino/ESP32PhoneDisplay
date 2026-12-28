@@ -7,10 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `extras/tools/esp.py`: build, flash, monitor and test any example, with the board detected from the chip on USB (`boards.json`).
+- `BLE_SelfTest` can run over WiFi (`SELFTEST_WIFI`).
 - Example `WiFi_DemoReel`: ports of `Breakout2`, Adafruit `graphicstest`, TFT_eSPI clock and meters, plus the Mandelbrot set, over WiFi, with Next and Hold toolbar buttons. WiFi details go in a `secrets.h` that git ignores.
 - `docs/adafruit-gfx-compatibility.md`: which Adafruit_GFX functions work, which are missing, what differs, and the known problems in 1.3. `docs/plans/FullGfxPlan.md`: the plan for full compatibility in 1.4.
 
 ### Fixed
+- `extras/hosttest`: `make test` failed on the first run of a fresh clone.
 - Docs: the README listed `clear()`, which no longer exists, and said the web page does not draw fonts; `docs/porting.md` said the API is identical to Adafruit_GFX and had a landscape example with width and height swapped.
 
 ## [1.3.0] - 2026-12-22

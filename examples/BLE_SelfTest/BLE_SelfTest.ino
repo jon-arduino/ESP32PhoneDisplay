@@ -27,7 +27,14 @@
 // reported as "no pixel readback" and every page as an ERROR.
 
 #include <ESP32PhoneDisplay.h>
+// Define SELFTEST_WIFI to run over WiFi instead of Bluetooth, for example with the iOS Simulator,
+// which has no Bluetooth.  WiFi details then come from secrets.h next to this file.
+#ifdef SELFTEST_WIFI
+#include <transport/WiFiTransport.h>
+#include "secrets.h"
+#else
 #include <transport/BleTransport.h>
+#endif
 #include <transport/MultiTransport.h>
 
 #include <Fonts/FreeSans9pt7b.h>
@@ -49,8 +56,12 @@
 #define DKGREY   0x4208
 #define LTGREY   0xC618
 
-BleTransport      ble;
-MultiTransport    transport;       // the phone over BLE + the canvas (as the "TFT")
+#ifdef SELFTEST_WIFI
+WiFiTransport     phone(WIFI_SSID, WIFI_PASSWORD);
+#else
+BleTransport      phone;
+#endif
+MultiTransport    transport;       // the phone + the canvas (as the "TFT")
 ESP32PhoneDisplay display(transport);
 GFXcanvas16      *canvas = nullptr;
 uint16_t          DISP_W = 0, DISP_H = 0;
@@ -103,14 +114,14 @@ void setup()
         while (true) delay(1000);
     }
 
-    ble.setDeviceName("SelfTest");
-    transport.add(ble);
+    phone.setDeviceName("SelfTest");
+    transport.add(phone);
     transport.add(*canvas);        // every drawing call also goes to the canvas
     transport.onDisplayAvailable([](bool available) { if (available) _runPending = true; });
     transport.onKey([](uint8_t key) { _keyPending = key; });
-    ble.begin();
+    phone.begin();
 
-    Serial.println("[SelfTest] Advertising as 'SelfTest' — connect from the iPhone app");
+    Serial.println("[SelfTest] Ready as 'SelfTest' — connect from the iPhone app");
     Serial.println("[SelfTest] r = run all pages, 1..7 = run one page");
 }
 
@@ -119,7 +130,7 @@ void loop()
     while (Serial.available()) {
         char c = Serial.read();
         if (c == 'r') _runPending = true;
-        if (c >= '1' && c < '1' + NUM_PAGES && ble.canSend()) {
+        if (c >= '1' && c < '1' + NUM_PAGES && phone.canSend()) {
             int i = c - '1';
             results[i] = runPage(i);
             showSummary();
@@ -127,7 +138,7 @@ void loop()
     }
     if (_keyPending) { _keyPending = 0; _runPending = true; }     // toolbar "Run"
 
-    if (_runPending && ble.canSend()) {
+    if (_runPending && phone.canSend()) {
         _runPending = false;
         delay(300);                 // let the phone settle after connecting
         runAll();
@@ -182,7 +193,7 @@ void runAll()
 
     Serial.println("\n[SelfTest] ===== run =====");
     for (int i = 0; i < NUM_PAGES; i++) {
-        if (!ble.canSend()) { Serial.println("[SelfTest] phone went away -- stopping"); return; }
+        if (!phone.canSend()) { Serial.println("[SelfTest] phone went away -- stopping"); return; }
         results[i] = runPage(i);
     }
     showSummary();

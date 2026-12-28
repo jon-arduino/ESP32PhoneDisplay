@@ -6,3 +6,4 @@
 
 # WiFi credentials
 secrets.h
+__pycache__/
