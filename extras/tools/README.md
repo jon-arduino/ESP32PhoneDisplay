@@ -16,8 +16,7 @@ Run the commands below from the `ESP32PhoneDisplay` folder.
 
 Both must end in PASS.
 
-With an iPhone or iPad plugged into the Mac, one command may do both (**new, not yet tried on a
-device**):
+With an iPhone or iPad plugged into the Mac, one command does both:
 
     extras/tools/esp.py test all --device
 
