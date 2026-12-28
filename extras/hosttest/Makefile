@@ -12,13 +12,14 @@
 # every pixel of them.
 
 ADAFRUIT_GFX ?= .deps/Adafruit-GFX-Library
-GFX_SRC      = $(if $(wildcard $(ADAFRUIT_GFX)/src/Adafruit_GFX.h),$(ADAFRUIT_GFX)/src,$(ADAFRUIT_GFX))
+# Asked of the shell each time: make's own $(wildcard) remembers the folder from before the clone.
+GFX_SRC      = $(shell if [ -f $(ADAFRUIT_GFX)/src/Adafruit_GFX.h ]; then echo $(ADAFRUIT_GFX)/src; else echo $(ADAFRUIT_GFX); fi)
 CXX          ?= g++
 CXXFLAGS     ?= -std=c++17 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable
 LIB          := ../../src
 BUILD        := build
 
-INCLUDES := -DARDUINO=100 -Istubs -I$(LIB) -I$(GFX_SRC) -I$(BUILD)
+INCLUDES  = -DARDUINO=100 -Istubs -I$(LIB) -I$(GFX_SRC) -I$(BUILD)
 
 all: test
 

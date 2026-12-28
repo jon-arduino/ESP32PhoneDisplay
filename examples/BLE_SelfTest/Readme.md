@@ -27,6 +27,12 @@ Serial says which size it used.
 
 ## How to run
 
+From the repository folder, `extras/tools/esp.py test ble` builds, flashes and reads the result.
+`extras/tools/esp.py test wifi` does the same over WiFi with the iOS Simulator (Mac only; the sketch
+is built with `SELFTEST_WIFI`, and WiFi details come from `~/.esp_wifi_credentials`).
+
+By hand:
+
 1. Flash the sketch and open the Serial Monitor at 115200.
 2. In the RemoteGFX app, tap **Bluetooth** and connect to **SelfTest**.
 3. The test runs once when the phone connects. Tap **Run** in the toolbar, or send `r`, to run it
