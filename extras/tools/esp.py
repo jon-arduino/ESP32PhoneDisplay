@@ -403,7 +403,7 @@ def main():
         return 0
 
     # pyserial comes with PlatformIO's own Python
-    if args.command in ("run", "test") and args.name != "host":
+    if args.command in ("build", "run", "test") and args.name != "host":
         try:
             import serial  # noqa: F401
         except ImportError:
