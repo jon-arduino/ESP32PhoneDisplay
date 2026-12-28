@@ -6,7 +6,10 @@
     extras/tools/esp.py build BLE_SelfTest       compile only (--all for every example)
     extras/tools/esp.py run WiFi_HelloWorld      compile, flash, show Serial (Ctrl-C ends)
     extras/tools/esp.py run                      the same, picking the example from a menu
-    extras/tools/esp.py test host|ble|wifi       regression tests
+    extras/tools/esp.py test all                 every hands-free test
+    extras/tools/esp.py test host|ble|wifi       one test
+
+See README.md in this folder for setup and what the tests do not cover.
 
 The board is detected from the chip on USB; --board and --port override.
 Needs PlatformIO.  Nothing is written inside the repository: builds go to
@@ -336,7 +339,9 @@ def results_dir(args):
 
 def test_host(args, out):
     steps = [("library host tests", ["make", "-C", str(ROOT / "extras" / "hosttest"), "test"], None)]
-    if (WEB / "run_tests.sh").exists():
+    if not (WEB / "run_tests.sh").exists():
+        say(f"web tests skipped: no ESP32WebDisplay folder next to {ROOT.name}")
+    else:
         if not (WEB / "test" / "node_modules").exists():
             steps.append(("web test packages", ["npm", "ci", "--silent"], WEB / "test"))
         if not (WEB / "test" / "ref" / "gfx_ref").exists():
@@ -375,6 +380,45 @@ def self_test(args, out, wifi):
     say(f"{'PASS' if not failed and not errors else 'FAIL'}  {name}: "
         f"{passed} passed, {failed} failed, {errors} errors")
     return {name: not failed and not errors}
+
+
+def build_every_example(args, out):
+    board, port = choose_board(args)
+    failed = []
+    for ex in examples().values():
+        try:
+            build(ex, board, port, log=out / f"build-{ex.name}.log")
+            say(f"PASS  {ex.name}")
+        except CannotRun as e:
+            say(f"FAIL  {ex.name}: {e}")
+            failed.append(ex.name)
+    return {f"all {len(examples())} examples build ({board})": not failed}
+
+
+def app_connects_by_itself():
+    return any("-autoConnectWiFi" in f.read_text(errors="replace")
+               for f in (WORKSPACE / "RemoteGFX").rglob("*.swift"))
+
+
+def test_all(args, out):
+    """Every test that needs nobody at the keyboard.  A step that cannot run is None."""
+    if not app_connects_by_itself():
+        say("NOTE: the app source here cannot connect by itself (RemoteGFX branch debug-autoconnect can).\n"
+            "      Be ready to tap Wi-Fi, then SelfTest, in the Simulator.")
+    results = {}
+    for title, step in (("host tests", lambda: test_host(args, out)),
+                        ("example builds", lambda: build_every_example(args, out)),
+                        ("self test over WiFi", lambda: self_test(args, out, True))):
+        say(f"\n=== {title} ===")
+        try:
+            results.update(step())
+        except (CannotRun, OSError, subprocess.SubprocessError) as e:
+            say(f"NOT RUN  {title}: {e}")
+            results[title] = None
+    say("\n=== summary ===")
+    for name, ok in results.items():
+        say(f"{'NOT RUN' if ok is None else 'PASS' if ok else 'FAIL':8} {name}")
+    return results
 
 
 def prepare_simulator(out):
@@ -422,7 +466,7 @@ def prepare_simulator(out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["list", "boards", "build", "run", "test"])
-    ap.add_argument("name", nargs="?", help="example name, or host|ble|wifi for test")
+    ap.add_argument("name", nargs="?", help="example name, or all|host|ble|wifi for test")
     ap.add_argument("--board")
     ap.add_argument("--port")
     ap.add_argument("--all", action="store_true", help="build: every example")
@@ -472,13 +516,20 @@ def main():
         m = monitor(port.device, seconds=args.seconds, until=args.until)
         return 1 if args.until and not m else 0
 
-    if args.name not in ("host", "ble", "wifi"):
-        raise CannotRun("test what? host, ble or wifi")
+    if args.name not in ("all", "host", "ble", "wifi"):
+        raise CannotRun("test what? all, host, ble or wifi")
     out = results_dir(args)
     say(f"logs: {out}")
-    results = test_host(args, out) if args.name == "host" else self_test(args, out, args.name == "wifi")
+    if args.name == "all":
+        results = test_all(args, out)
+    elif args.name == "host":
+        results = test_host(args, out)
+    else:
+        results = self_test(args, out, args.name == "wifi")
     (out / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
-    return 0 if all(results.values()) else 1
+    if False in results.values():
+        return 1
+    return 2 if None in results.values() else 0
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ it. Touch and key events come back the same way. **This repository is public.**
     extras/tools/esp.py list | boards
     extras/tools/esp.py run <example> [--seconds 30]
     extras/tools/esp.py build --all --board s3
+    extras/tools/esp.py test all       # host, builds, WiFi; see extras/tools/README.md
     extras/tools/esp.py test host      # no hardware
     extras/tools/esp.py test wifi      # board on USB, Mac with Xcode, iOS Simulator
     extras/tools/esp.py test ble       # board on USB, someone connects a real phone
