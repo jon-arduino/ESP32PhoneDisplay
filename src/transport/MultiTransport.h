@@ -237,7 +237,10 @@ public:
         sendQueries();                              // before the frame (and so before any repaint)
         for (uint8_t i = 0; i < _n; i++) {
             GraphicsTransport *t = _e[i].t;
-            if (!t->canSend()) continue;
+            if (!t->canSend()) {
+                if (t->keepsHistory()) t->send(data, len);   // no display: record only, never waits
+                continue;
+            }
             if (!waitForRoom(i, len)) continue;     // entry was cut, skip it
             t->send(data, len);                     // whole frame, one call
         }

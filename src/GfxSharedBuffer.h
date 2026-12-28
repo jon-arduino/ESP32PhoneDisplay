@@ -1,7 +1,8 @@
 // GfxSharedBuffer.h -- one outgoing byte ring that several displays read, each at its own pace.
 //
 // A frame is written once.  Every reader has its own position, and the space behind the slowest
-// reader is free to reuse.  With no readers, what is written is not kept.
+// reader is free to reuse.  A mark remembers a place to replay from (the last fillScreen()); it
+// never holds up a writer, and is lost once the bytes after it no longer fit in the ring.
 //
 // Not thread safe: the transport that owns it holds its own lock around every call.
 #pragma once
@@ -64,23 +65,41 @@ public:
     size_t read(int id, uint8_t *out, size_t max) {
         size_t n = pending(id) < max ? pending(id) : max;
         if (n == 0) return 0;
-        size_t at = (size_t)(_pos[id] % _capacity);
-        size_t first = n < _capacity - at ? n : _capacity - at;
-        memcpy(out, _data + at, first);
-        memcpy(out + first, _data, n - first);
+        copy(_pos[id], out, n);
         _pos[id] += n;
         return n;
     }
 
-    // Throw away everything not yet read; the readers stay.
-    void clear() { for (int i = 0; i < MAX_READERS; i++) _pos[i] = _head; }
+    // Mark the place `back` bytes before the newest end (0 = here).
+    void mark(size_t back = 0) { _mark = _head - back; _marked = true; }
+    void dropMark() { _marked = false; }
+    // True when everything since the mark is still in the ring.
+    bool hasHistory() const { return _marked && _head - _mark <= _capacity; }
+    size_t historySize() const { return hasHistory() ? (size_t)(_head - _mark) : 0; }
+    // Copy historySize() bytes, from the mark to the newest end, to out.
+    void copyHistory(uint8_t *out) const { copy(_mark, out, historySize()); }
+
+    // Throw away everything not yet read, and the mark; the readers stay.
+    void clear() {
+        for (int i = 0; i < MAX_READERS; i++) _pos[i] = _head;
+        _marked = false;
+    }
 
 private:
     bool valid(int id) const { return id >= 0 && id < MAX_READERS && _used[id]; }
+    void copy(uint64_t from, uint8_t *out, size_t n) const {
+        if (n == 0) return;
+        size_t at = (size_t)(from % _capacity);
+        size_t first = n < _capacity - at ? n : _capacity - at;
+        memcpy(out, _data + at, first);
+        memcpy(out + first, _data, n - first);
+    }
 
     uint8_t *_data = nullptr;
     size_t   _capacity = 0;
     uint64_t _head = 0;                     // bytes ever written
     uint64_t _pos[MAX_READERS] = {};        // bytes each reader has passed
     bool     _used[MAX_READERS] = {};
+    uint64_t _mark = 0;
+    bool     _marked = false;
 };

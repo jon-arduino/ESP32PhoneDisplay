@@ -34,6 +34,10 @@ public:
     // send() returns quickly and do not retry on failure.
     virtual void send(const uint8_t *data, uint16_t len) = 0;
 
+    // True when the transport records frames even while canSend() is false, to paint a display
+    // that joins later.  MultiTransport then hands it every frame.
+    virtual bool keepsHistory() const { return false; }
+
     // Returns true when the transport is ready to accept data.
     // ESP32PhoneDisplay checks this before sending — if false, commands
     // are silently dropped. Implementations should return false when
