@@ -7,6 +7,8 @@
 # font rebuilt byte for byte, cache misses and hits across reconnects, apps without a cache,
 # transports without a back channel, more fonts than slots, and two phones on MultiTransport.
 #
+# shared_buffer_test: GfxSharedBuffer, the ring several displays read.
+#
 # readback_test: readChecksum(), readPixels(), captureScreen() and captureCanvas() against a fake
 # phone; then extras/tools/capture2png.py turns the captures into PNGs and check_png.py checks
 # every pixel of them.
@@ -39,7 +41,12 @@ $(BUILD)/readback_test: readback_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp $(L
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ readback_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
 	    $(GFX_SRC)/Adafruit_GFX.cpp -lpthread
 
-test: $(BUILD)/font_cache_test $(BUILD)/readback_test
+$(BUILD)/shared_buffer_test: shared_buffer_test.cpp $(LIB)/GfxSharedBuffer.h
+	mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -I$(LIB) -o $@ shared_buffer_test.cpp
+
+test: $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test
+	./$(BUILD)/shared_buffer_test
 	./$(BUILD)/font_cache_test
 	./$(BUILD)/readback_test
 	rm -rf $(BUILD)/png
