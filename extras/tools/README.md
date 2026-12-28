@@ -16,6 +16,17 @@ Run the commands below from the `ESP32PhoneDisplay` folder.
 
 Both must end in PASS.
 
+With an iPhone or iPad plugged into the Mac, one command may do both (**new, not yet tried on a
+device**):
+
+    extras/tools/esp.py test all --device
+
+It installs a debug build of the app on the device, **replacing the installed RemoteGFX** (reinstall
+from the App Store or Xcode afterwards), starts it and connects. The device must be unlocked,
+trusted, in Developer Mode, with Bluetooth allowed for the app. `test ble --device` runs only the
+Bluetooth test. Use `--device NAME` if several are connected. Connecting by itself needs
+RemoteGFX branch `debug-autoconnect` until it is merged.
+
 ## Setup
 
 **Folders.** Keep the repositories side by side. The web examples and tests need

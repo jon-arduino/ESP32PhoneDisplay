@@ -366,10 +366,14 @@ def test_host(args, out):
 
 def self_test(args, out, wifi):
     board, port = choose_board(args)
-    launch = prepare_simulator(out) if wifi else None
+    launch = None
+    if wifi:
+        launch = prepare_simulator(out)
+    elif args.device is not None:
+        launch = prepare_device(args.device, out)
     build(find_example("BLE_SelfTest"), board, port,
           flags=["-DSELFTEST_WIFI"] if wifi else [], upload=True, log=out / "flash.log")
-    if not wifi:
+    if not launch:
         say("\n>>> On the iPhone or iPad: open RemoteGFX, tap Bluetooth, connect to SelfTest <<<\n")
     log = out / "serial.log"
     m = monitor(port.device, seconds=args.seconds or 240, until=SUMMARY, log=log, after_reset=launch)
@@ -398,8 +402,8 @@ def build_every_example(args, out):
     return {f"all {len(examples())} examples build ({board})": not failed}
 
 
-def app_connects_by_itself():
-    return any("-autoConnectWiFi" in f.read_text(errors="replace")
+def app_connects_by_itself(option="-autoConnectWiFi"):
+    return any(option in f.read_text(errors="replace")
                for f in (WORKSPACE / "RemoteGFX").rglob("*.swift"))
 
 
@@ -409,9 +413,12 @@ def test_all(args, out):
         say("NOTE: the app source here cannot connect by itself (RemoteGFX branch debug-autoconnect can).\n"
             "      Be ready to tap Wi-Fi, then SelfTest, in the Simulator.")
     results = {}
-    for title, step in (("host tests", lambda: test_host(args, out)),
-                        ("example builds", lambda: build_every_example(args, out)),
-                        ("self test over WiFi", lambda: self_test(args, out, True))):
+    steps = [("host tests", lambda: test_host(args, out)),
+             ("example builds", lambda: build_every_example(args, out)),
+             ("self test over WiFi", lambda: self_test(args, out, True))]
+    if args.device is not None:
+        steps.append(("self test over Bluetooth", lambda: self_test(args, out, False)))
+    for title, step in steps:
         say(f"\n=== {title} ===")
         try:
             results.update(step())
@@ -422,6 +429,73 @@ def test_all(args, out):
     for name, ok in results.items():
         say(f"{'NOT RUN' if ok is None else 'PASS' if ok else 'FAIL':8} {name}")
     return results
+
+
+def build_app(udid, sdk, out, extra=()):
+    """Debug build of the app for one simulator or device; returns the .app."""
+    project = WORKSPACE / "RemoteGFX" / "RemoteGFX.xcodeproj"
+    derived = CACHE / "DerivedData"
+    code, lines = stream(["xcodebuild", "-project", str(project), "-scheme", "RemoteGFX", "-configuration", "Debug",
+                          "-destination", f"id={udid}", "-derivedDataPath", str(derived), *extra, "build"],
+                         out / f"xcodebuild-{sdk}.log")
+    if code:
+        say("".join(lines[-30:]))
+        raise CannotRun("the app did not build")
+    app = derived / f"Build/Products/Debug-{sdk}/RemoteGFX.app"
+    if not app.exists():
+        raise CannotRun(f"the app built, but is not at {app}")
+    return app
+
+
+def find_device(wanted, out):
+    """(udid, name) of a connected iPhone or iPad."""
+    listing = out / "devices.json"
+    r = subprocess.run(["xcrun", "devicectl", "list", "devices", "--json-output", str(listing)],
+                       capture_output=True, text=True)
+    if r.returncode or not listing.exists():
+        raise CannotRun("xcrun devicectl does not work (needs Xcode 15 or later): " + r.stderr[-300:])
+    found = []
+    for d in json.loads(listing.read_text())["result"]["devices"]:
+        hw, link = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
+        name = d.get("deviceProperties", {}).get("name", "?")
+        if hw.get("platform") != "iOS" or not hw.get("udid") or link.get("pairingState") != "paired":
+            continue
+        if wanted and wanted.lower() not in name.lower():
+            continue
+        found.append((link.get("transportType") != "wired", name, hw["udid"]))
+    if not found:
+        raise CannotRun("no paired iPhone or iPad" + (f" named like '{wanted}'" if wanted else "") +
+                        ": connect it by USB, unlock it, tap Trust, and turn on Developer Mode")
+    wired = [f for f in found if not f[0]]
+    pick = wired or found
+    if len(pick) > 1:
+        raise CannotRun("more than one device; use --device NAME: " + ", ".join(f[1] for f in pick))
+    return pick[0][2], pick[0][1]
+
+
+def prepare_device(wanted, out):
+    """Build the app, install it on a real device, and return a function that starts it."""
+    if not (WORKSPACE / "RemoteGFX" / "RemoteGFX.xcodeproj").exists() or not shutil.which("xcrun"):
+        raise CannotRun("--device needs a Mac with Xcode and the RemoteGFX repo next to this one")
+    if not app_connects_by_itself("-autoConnectBLE"):
+        say("NOTE: this app source cannot connect by itself (RemoteGFX branch debug-autoconnect can).\n"
+            "      Be ready to tap Bluetooth, then SelfTest.")
+    udid, name = find_device(wanted, out)
+    say(f"building and installing a debug build on {name} (it replaces the installed RemoteGFX) ...")
+    app = build_app(udid, "iphoneos", out, ["-allowProvisioningUpdates"])
+    r = subprocess.run(["xcrun", "devicectl", "device", "install", "app", "--device", udid, str(app)],
+                       capture_output=True, text=True)
+    if r.returncode:
+        raise CannotRun(f"could not install on {name}: {r.stderr[-400:]}")
+
+    def launch():
+        r = subprocess.run(["xcrun", "devicectl", "device", "process", "launch", "--device", udid,
+                            "--terminate-existing", "--", BUNDLE_ID, "-autoConnectBLE", "SelfTest"],
+                           capture_output=True, text=True)
+        if r.returncode:
+            say(f"Could not start the app (is {name} unlocked?). Open it by hand and connect to SelfTest.\n"
+                + r.stderr[-300:])
+    return launch
 
 
 def prepare_simulator(out):
@@ -441,17 +515,9 @@ def prepare_simulator(out):
     if not phones:
         raise CannotRun("no iPhone simulator installed")
     phone = next((d for d in phones if d["state"] == "Booted"), phones[0])
-    udid, derived = phone["udid"], CACHE / "DerivedData"
+    udid = phone["udid"]
     say(f"building the app for {phone['name']} simulator ...")
-    code, lines = stream(["xcodebuild", "-project", str(project), "-scheme", "RemoteGFX", "-configuration", "Debug",
-                          "-destination", f"id={udid}", "-derivedDataPath", str(derived), "build"],
-                         out / "xcodebuild.log")
-    if code:
-        say("".join(lines[-30:]))
-        raise CannotRun("the app did not build")
-    app = derived / "Build/Products/Debug-iphonesimulator/RemoteGFX.app"
-    if not app.exists():
-        raise CannotRun(f"the app built, but is not at {app}")
+    app = build_app(udid, "iphonesimulator", out)
     subprocess.run(["xcrun", "simctl", "boot", udid], capture_output=True)   # fails if already booted
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, capture_output=True)
     subprocess.run(["open", "-a", "Simulator"])
@@ -475,6 +541,8 @@ def main():
     ap.add_argument("--all", action="store_true", help="build: every example")
     ap.add_argument("--seconds", type=int, help="stop reading Serial after this long")
     ap.add_argument("--until", help="stop reading Serial at a line matching this")
+    ap.add_argument("--device", nargs="?", const="", metavar="NAME",
+                    help="test ble|all: run the app on a connected iPhone or iPad")
     ap.add_argument("--results", help="folder for test logs")
     args = ap.parse_args()
 
@@ -525,7 +593,8 @@ def main():
     say(f"logs: {out}")
     if args.name == "all":
         results = test_all(args, out)
-        say("\nBluetooth was NOT tested.  A full regression also needs: esp.py test ble")
+        if args.device is None:
+            say("\nBluetooth was NOT tested.  A full regression also needs: esp.py test ble")
     elif args.name == "host":
         results = test_host(args, out)
     else:
