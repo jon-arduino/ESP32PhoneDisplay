@@ -366,13 +366,15 @@ def prepare_simulator(out):
     phone = next((d for d in phones if d["state"] == "Booted"), phones[0])
     udid, derived = phone["udid"], CACHE / "DerivedData"
     say(f"building the app for {phone['name']} simulator ...")
-    code, lines = stream(["xcodebuild", "-project", str(project), "-scheme", "RemoteGFX",
+    code, lines = stream(["xcodebuild", "-project", str(project), "-scheme", "RemoteGFX", "-configuration", "Debug",
                           "-destination", f"id={udid}", "-derivedDataPath", str(derived), "build"],
                          out / "xcodebuild.log")
     if code:
         say("".join(lines[-30:]))
         raise CannotRun("the app did not build")
     app = derived / "Build/Products/Debug-iphonesimulator/RemoteGFX.app"
+    if not app.exists():
+        raise CannotRun(f"the app built, but is not at {app}")
     subprocess.run(["xcrun", "simctl", "boot", udid], capture_output=True)   # fails if already booted
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, capture_output=True)
     subprocess.run(["open", "-a", "Simulator"])
