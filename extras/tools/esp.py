@@ -339,15 +339,18 @@ def results_dir(args):
 
 def test_host(args, out):
     steps = [("library host tests", ["make", "-C", str(ROOT / "extras" / "hosttest"), "test"], None)]
+    results = {}
     if not (WEB / "run_tests.sh").exists():
         say(f"web tests skipped: no ESP32WebDisplay folder next to {ROOT.name}")
+    elif not (shutil.which("node") and shutil.which("npm")):
+        say("NOT RUN  web tests: Node.js is not installed (https://nodejs.org)")
+        results["web tests"] = None
     else:
         if not (WEB / "test" / "node_modules").exists():
             steps.append(("web test packages", ["npm", "ci", "--silent"], WEB / "test"))
         if not (WEB / "test" / "ref" / "gfx_ref").exists():
             steps.append(("web reference build", ["bash", "test/ref/build.sh"], WEB))
         steps.append(("web tests", ["bash", "run_tests.sh"], WEB))
-    results = {}
     for i, (name, cmd, cwd) in enumerate(steps):
         log = out / f"host-{i}.log"
         try:
