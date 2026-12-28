@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+`esp.py test ble` and `test all` take `--device` to run the app on a connected iPhone or iPad.
+
 `BLE_SelfTest` over WiFi waits 5 seconds after the app connects before it starts.
 
 ### Added
