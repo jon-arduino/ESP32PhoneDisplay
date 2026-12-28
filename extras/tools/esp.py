@@ -6,7 +6,7 @@
     extras/tools/esp.py build BLE_SelfTest       compile only (--all for every example)
     extras/tools/esp.py run WiFi_HelloWorld      compile, flash, show Serial (Ctrl-C ends)
     extras/tools/esp.py run                      the same, picking the example from a menu
-    extras/tools/esp.py test all                 every hands-free test
+    extras/tools/esp.py test all                 every hands-free test (no Bluetooth)
     extras/tools/esp.py test host|ble|wifi       one test
 
 See README.md in this folder for setup and what the tests do not cover.
@@ -525,6 +525,7 @@ def main():
     say(f"logs: {out}")
     if args.name == "all":
         results = test_all(args, out)
+        say("\nBluetooth was NOT tested.  A full regression also needs: esp.py test ble")
     elif args.name == "host":
         results = test_host(args, out)
     else:

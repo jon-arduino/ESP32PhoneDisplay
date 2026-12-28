@@ -1,12 +1,20 @@
 # Tools
 
-| File | What it does |
-|---|---|
-| `esp.py` | Builds, flashes and tests any example on any board in `boards.json` |
-| `boards.json` | The boards `esp.py` knows |
-| `capture2png.py` | Turns screen captures printed on Serial into PNG files (`python3 capture2png.py --help`) |
+- `esp.py`: builds, flashes and tests any example on any board in `boards.json`
+- `boards.json`: the boards `esp.py` knows
+- `capture2png.py`: turns screen captures printed on Serial into PNG files
+  (`python3 capture2png.py --help`)
 
 Run the commands below from the `ESP32PhoneDisplay` folder.
+
+## Full regression: two steps
+
+**`test all` is not the whole regression.** It never uses Bluetooth. Run both:
+
+    extras/tools/esp.py test all      # step 1: hands-free
+    extras/tools/esp.py test ble      # step 2: you connect an iPhone or iPad
+
+Both must end in PASS.
 
 ## Setup
 
@@ -44,20 +52,28 @@ passwords. The build cache, `~/.cache/esp-run`, does hold them.
 `run` shows the Serial output until Ctrl-C, `--seconds` or `--until <text>`. The board is
 detected from its chip; use `--board` and `--port` to choose.
 
-## Regression tests
+## What each test does
 
-    extras/tools/esp.py test all
+**`test all`** (step 1; needs a board and a Mac) runs, in order:
 
-| Test | What it checks | Needs | Hands-free |
-|---|---|---|---|
-| `test host` | Library and web code on the computer: fonts, readback, captures, web page | No board | Yes |
-| `test wifi` | `BLE_SelfTest` over WiFi: 7 drawing pages compared pixel by pixel with the app | Board, Mac, Simulator | Yes, see below |
-| `test ble` | The same 7 pages over Bluetooth | Board, a real iPhone or iPad | No: you connect |
-| `test all` | `host`, then every example compiles, then `wifi` | Board, Mac, Simulator | Yes, see below |
+1. `test host`
+2. a compile of every example, Bluetooth ones included (they are **not** run)
+3. `test wifi`
 
-The app connects by itself only when its source has the debug option `-autoConnectWiFi`
-(RemoteGFX branch `debug-autoconnect` until it is merged). Otherwise tap Wi-Fi, then SelfTest,
-in the Simulator. The Simulator has no Bluetooth.
+**`test host`** (no board): library and web code on the computer: fonts, readback, captures,
+web page.
+
+**`test wifi`** (board, Mac, iOS Simulator): runs `BLE_SelfTest` over WiFi. 7 drawing pages are
+compared pixel by pixel with the app.
+
+**`test ble`** (step 2; board and a real iPhone or iPad): the same 7 pages over Bluetooth.
+The Simulator has no Bluetooth. Open RemoteGFX, tap Bluetooth and connect to `SelfTest` when asked.
+
+`BLE_SelfTest` is the only sketch that any test runs. All others are only compiled.
+
+The app connects by itself in `test wifi` only when its source has the debug option
+`-autoConnectWiFi` (RemoteGFX branch `debug-autoconnect` until it is merged). Otherwise tap
+Wi-Fi, then SelfTest, in the Simulator.
 
 **Results.** Each run writes logs and `summary.json` to `../test-results/<date-time>/`.
 Exit code 0: all passed. 1: something failed. 2: something could not run (`NOT RUN`).
@@ -70,6 +86,7 @@ Exit code 0: all passed. 1: something failed. 2: something could not run (`NOT R
 - output on a real TFT
 - the web display running on a board (only its host tests)
 - any board you did not run it on
+- Bluetooth or WiFi sketches other than `BLE_SelfTest`, beyond compiling
 
 Try touch and reconnecting by hand after changes to the protocol or a transport.
 
@@ -86,12 +103,10 @@ Automatic detection picks the first board with a matching chip.
 
 ## If something goes wrong
 
-| Symptom | Likely cause |
-|---|---|
-| `no board found on USB` | A charge-only cable. Or an unusual USB serial chip: name it with `--port` |
-| `more than one board` | Use `--port` |
-| `could not read the chip type` | Wrong port, or another program has the Serial port open |
-| `needs WiFi details` | `~/.esp_wifi_credentials` is missing or incomplete |
-| `no self test result` | The app never connected |
+- `no board found on USB`: A charge-only cable. Or an unusual USB serial chip: name it with `--port`
+- `more than one board`: Use `--port`
+- `could not read the chip type`: Wrong port, or another program has the Serial port open
+- `needs WiFi details`: `~/.esp_wifi_credentials` is missing or incomplete
+- `no self test result`: The app never connected
 
 The `pio_env` files in the examples belong to an older runner; `esp.py` ignores them.
