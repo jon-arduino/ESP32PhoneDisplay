@@ -248,6 +248,12 @@ public:
 
     Adafruit_GFX *localDisplay() override { return _local; }
 
+    bool keepsHistory() const override
+    {
+        for (uint8_t i = 0; i < _n; i++) if (_e[i].t->keepsHistory()) return true;
+        return false;
+    }
+
     // Poll the real touch panel (sketch task).  Called from RemoteTouchScreen.
     void pollInput() override
     {
