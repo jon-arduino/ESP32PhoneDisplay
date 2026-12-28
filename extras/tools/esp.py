@@ -352,7 +352,13 @@ def prepare_simulator(out):
     project = WORKSPACE / "RemoteGFX" / "RemoteGFX.xcodeproj"
     if not project.exists() or not shutil.which("xcrun"):
         raise CannotRun("the WiFi test needs a Mac with Xcode and the RemoteGFX repo next to this one")
-    listing = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+    try:
+        listing = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"],
+                                                     stderr=subprocess.DEVNULL))
+    except (subprocess.CalledProcessError, ValueError):
+        raise CannotRun("xcrun simctl does not work: the active developer directory is probably the "
+                        "Command Line Tools. Run: sudo xcode-select -s /Applications/Xcode.app "
+                        "(or set DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer)")
     phones = [d for runtime, ds in sorted(listing["devices"].items(), reverse=True) if "iOS" in runtime
               for d in ds if d["name"].startswith("iPhone")]
     if not phones:
