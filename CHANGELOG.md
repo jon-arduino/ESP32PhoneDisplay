@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+`BLE_SelfTest` over WiFi waits 5 seconds after the app connects before it starts.
+
 ### Added
 - `extras/tools/esp.py`: build, flash, monitor and test any example, with the board detected from the chip on USB (`boards.json`). `run` and `build` without a name show a menu of examples. `test all` runs every hands-free test. See `extras/tools/README.md`.
 - `BLE_SelfTest` can run over WiFi (`SELFTEST_WIFI`).
