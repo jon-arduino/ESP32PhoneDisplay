@@ -32,8 +32,11 @@
 #ifdef SELFTEST_WIFI
 #include <transport/WiFiTransport.h>
 #include "secrets.h"
+// The iOS Simulator can stall for a few seconds just after the app starts; give it time.
+const uint32_t SETTLE_MS = 5000;
 #else
 #include <transport/BleTransport.h>
+const uint32_t SETTLE_MS = 300;
 #endif
 #include <transport/MultiTransport.h>
 
@@ -140,7 +143,7 @@ void loop()
 
     if (_runPending && phone.canSend()) {
         _runPending = false;
-        delay(300);                 // let the phone settle after connecting
+        delay(SETTLE_MS);           // let the phone settle after connecting
         runAll();
     }
     delay(20);
