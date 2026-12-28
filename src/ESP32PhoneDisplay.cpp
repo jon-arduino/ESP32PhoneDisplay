@@ -587,12 +587,13 @@ uint8_t ESP32PhoneDisplay::fontState(int slot, uint32_t epoch) const
 }
 
 // True when the displays may not have this slot's font: never sent or found, or a display has
-// (re)connected since.  False while nothing is connected (there is no one to send it to).
+// (re)connected since.  False while nothing is connected, unless the transport records for displays
+// that join later: then the font belongs in the recording.
 bool ESP32PhoneDisplay::fontStale(int slot)
 {
     if (slot < 0) return false;
     uint32_t e = fontEpoch();
-    if (!_transport.canSend()) return false;
+    if (!_transport.canSend() && !_transport.keepsHistory()) return false;
     return fontState(slot, e) != FONT_PRESENT;
 }
 
