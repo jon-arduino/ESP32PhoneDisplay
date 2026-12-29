@@ -313,6 +313,15 @@ public:
 };
 ```
 
+### Several displays on one channel
+
+If your channel can have more than one display connected (a server does, a serial line does not),
+use `GfxClients.h`. It shares one buffer between them, paints a newcomer from the history, and keeps
+the input-owner rule. Implement `GfxClientLink` (`ready`, `write`, `close`) and tell it who arrives
+(`add`), leaves (`remove`) and what they send (`receive`). Then forward `send()` to it, and call
+`drain()` and `service()` from your task. Return `true` from `keepsHistory()`. `WebTransport` in
+ESP32WebDisplay is the example.
+
 ### Design guidelines
 
 **`send()` should return quickly.** Buffer internally and drain in a
