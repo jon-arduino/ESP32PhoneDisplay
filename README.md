@@ -250,6 +250,11 @@ The script checks that every row arrived and that the checksum matches. A 320x24
 `examples/4_Showcase/BLE_ScreenCapture`; `BLE_SelfTest` uses it to print the area of a failing page twice,
 as the phone shows it and as expected.
 
+**Other printing during a capture.** The capture waits for room in the Serial buffer and leaves
+half of it free, but a print that doesn't wait can still push bytes out, on the S3's USB serial in
+particular. `capture2png.py` reports every row it loses. A bigger buffer helps: call
+`Serial.setTxBufferSize(512)` before `Serial.begin()`.
+
 **Several displays.** `displays()` lists what is connected, longest connected first, and
 `setReadSource()` chooses which one the three calls above read. Without a choice it is the longest
 connected display that is showing and can be read. Only that display is asked.

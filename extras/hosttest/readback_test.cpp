@@ -373,6 +373,22 @@ static void testCapturePacing()
     CHECK(linesOf(port.s).size() == 20 * 4 + 2, "lines: %zu", linesOf(port.s).size());
 }
 
+// ...and with a buffer that has room for it, half is left for other printing.
+class RoomyPort : public StringPrint
+{
+public:
+    size_t used = 0, most = 0;
+    int availableForWrite() override { used = used > 32 ? used - 32 : 0; return (int)(512 - used); }
+    size_t write(const uint8_t *b, size_t n) override { used += n; most = std::max(most, used); return StringPrint::write(b, n); }
+};
+static void testCaptureHeadroom()
+{
+    GFXcanvas16 c(100, 20);
+    RoomyPort port;
+    ESP32PhoneDisplay::captureCanvas(port, c, "roomy");
+    CHECK(port.most <= 256, "the buffer was filled to %zu of 512", port.most);
+}
+
 // Two phones: displays(), setReadSource(), and the request reaching only the chosen one.
 static void testReadSource()
 {
@@ -408,6 +424,7 @@ int main()
     testCaptureProblems();
     testReadSource();
     testCapturePacing();
+    testCaptureHeadroom();
     if (!writeFile("build/captures.txt", "boot messages and other prints are skipped\n" + g_captures +
                                          "[GFX] trailing lines too\n")) {
         printf("  FAIL: cannot write build/captures.txt\n"); g_fail++;

@@ -1129,12 +1129,15 @@ static void capLabel(char *dst, size_t n, const char *label)
 static constexpr int16_t CAP_PIECE  = 30;     // pixels on a line: at most about 100 characters
 static constexpr size_t  CAP_LINE   = 128;
 static constexpr uint32_t CAP_ROOM_MS = 200;  // longest wait for room before writing anyway
+static constexpr uint32_t CAP_SPARE_MS = 20;  // longest wait for room to spare as well
 
-// Writes one line in one call, waiting first until the port says it has room for all of it.
+// Writes one line in one call, waiting first until the port says it has room for it, and if it can
+// for half the buffer besides, which is left for whatever else is printing.
 // A Print that never says (availableForWrite() 0) is simply written to.
 struct CapOut {
     Print  &out;
     bool    paced    = false;
+    int     size     = 0;                     // most room seen: the buffer's size
     uint8_t timeouts = 0;                     // in a row; after 3 (nobody is reading) stop waiting
 
     explicit CapOut(Print &o) : out(o) {}     // gnu++11 (Arduino-ESP32 2.x) needs it
@@ -1146,7 +1149,14 @@ struct CapOut {
             if (room > 0) paced = true;
             if (paced) {
                 const uint32_t t0 = millis();
-                while (room < (int)n && millis() - t0 < CAP_ROOM_MS) { delay(1); room = out.availableForWrite(); }
+                for (;;) {
+                    if (room > size) size = room;
+                    const uint32_t waited = millis() - t0;
+                    const int spare = std::min((int)n + size / 2, size);
+                    if (waited >= CAP_ROOM_MS || (room >= (int)n && (room >= spare || waited >= CAP_SPARE_MS))) break;
+                    delay(1);
+                    room = out.availableForWrite();
+                }
                 timeouts = room < (int)n ? timeouts + 1 : 0;
             }
         }
