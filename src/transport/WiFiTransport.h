@@ -12,6 +12,7 @@
 #include "../GraphicsProtocol.h"
 #include "../Protocol.h"
 #include "../BackChannelParser.h"
+#include "../GfxSoloDisplay.h"
 #include "Pingpong.h"
 
 // -----------------------------------------------------------------------------
@@ -120,8 +121,9 @@ public:
     void onRtt         (std::function<void(uint32_t)> cb) { _ping.onRtt(cb); }
     void onKey          (std::function<void(uint8_t)> cb) override { _bc.onKey(cb); }
     void onRedrawRequest(std::function<void()> cb) override { _bc.onRedrawRequest(cb); }
-    void onDisplayAvailable(std::function<void(bool)> cb) override { _bc.onDisplayAvailable(cb); }
-    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _bc.onVersion(cb); }
+    void onDisplayAvailable(std::function<void(bool)> cb) override { _solo.onAvailable = cb; }
+    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _solo.onVersion = cb; }
+    uint8_t displays(GfxDisplayInfo *list, uint8_t max) override { return _solo.list(list, max, canSend()); }
     void onPixelReply(PixelReplyFn cb) override {
         _bc.onPixelReply([cb](uint8_t cmd, const uint8_t *p, size_t n) { if (cb) cb(0, cmd, p, n); });
     }
@@ -206,6 +208,7 @@ private:
     std::function<void()> _onConnected;
     std::function<void()> _onDisconnected;
     BackChannelParser     _bc;
+    GfxSoloDisplay _solo;
 
     // ── Background task ───────────────────────────────────────────────────────
     TaskHandle_t _taskHandle = nullptr;

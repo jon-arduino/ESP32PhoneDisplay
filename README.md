@@ -230,8 +230,7 @@ For bug reports and docs. `captureScreen()` reads the phone's picture back a few
 that start with `GFXCAP`. Save the Serial output and turn it into PNGs on your computer with
 `extras/tools/capture2png.py`, which needs only Python 3 and skips every other line in the log.
 
-This also works over the web with ESP32WebDisplay. With several browsers open, the longest connected
-one that is visible answers.
+This also works over the web with ESP32WebDisplay. With several displays, see below.
 
 ```cpp
 bool captureScreen(Print &out, const char *label = nullptr,
@@ -250,6 +249,22 @@ The script checks that every row arrived and that the checksum matches. A 320x24
 150 KB of pixels: a few seconds over BLE and about 17 s of Serial at 115200 baud. See
 `examples/4_Showcase/BLE_ScreenCapture`; `BLE_SelfTest` uses it to print the area of a failing page twice,
 as the phone shows it and as expected.
+
+**Several displays.** `displays()` lists what is connected, longest connected first, and
+`setReadSource()` chooses which one the three calls above read. Without a choice it is the longest
+connected display that is showing and can be read. Only that display is asked.
+
+```cpp
+GfxDisplayInfo list[GFX_MAX_DISPLAYS];
+uint8_t n = tft.displays(list, GFX_MAX_DISPLAYS);
+for (uint8_t i = 0; i < n; i++)
+    Serial.printf("%u %s %s\n", (unsigned)list[i].id, gfxDisplayTypeName(list[i].type), list[i].name);
+tft.setReadSource(list[n - 1].id);     // the newest one; 0 = back to the default
+```
+
+A display's `name` is its IP address for WiFi and browsers, with ` (1)`, ` (2)` where several share
+one. A display that reconnects gets a new `id`, so reading the old one fails. An attached TFT is
+listed but cannot be read.
 
 ---
 

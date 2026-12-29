@@ -14,6 +14,7 @@
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include "ESP32PhoneDisplay.h"
+#include "transport/MultiTransport.h"
 #include <vector>
 #include <string>
 #include <thread>
@@ -348,6 +349,32 @@ static void testCaptureProblems()
     CHECK(c.s.empty(), "nothing should be printed for an empty rectangle");
 }
 
+// Two phones: displays(), setReadSource(), and the request reaching only the chosen one.
+static void testReadSource()
+{
+    FakePhone a, b;
+    MultiTransport multi;
+    CHECK(multi.add(a) && multi.add(b), "add");
+    ESP32PhoneDisplay d(multi);
+    d.begin(64, 64);
+    GfxDisplayInfo list[4];
+    CHECK(d.displays(list, 4) == 2 && list[0].id != list[1].id, "two displays");
+    CHECK(!strcmp(list[0].name, "display (1)") || !strcmp(list[0].name, "display (2)"), "shared name: %s", list[0].name);
+    uint32_t crc;
+    CHECK(d.readChecksum(0, 0, 8, 8, &crc), "default read");
+    CHECK(a.checksumRequests == 1 && b.checksumRequests == 0, "the default is the first, and only it is asked");
+    const uint32_t second = list[0].id == d.lastReadSource() ? list[1].id : list[0].id;
+    CHECK(d.setReadSource(second) && d.readSource() == second, "choose the second");
+    CHECK(d.readChecksum(0, 0, 8, 8, &crc), "read the chosen one");
+    CHECK(a.checksumRequests == 1 && b.checksumRequests == 1, "only the chosen one is asked: %u %u",
+          (unsigned)a.checksumRequests, (unsigned)b.checksumRequests);
+    CHECK(!d.setReadSource(9999) && d.readSource() == second, "no such display");
+    b.disconnect();
+    CHECK(!d.readChecksum(0, 0, 8, 8, &crc, 100), "a chosen display that has gone: no fallback");
+    CHECK(a.checksumRequests == 1, "and the other is not asked");
+    CHECK(d.setReadSource(0) && d.readChecksum(0, 0, 8, 8, &crc), "back to the default");
+}
+
 int main()
 {
     Serial.quiet = true;              // the library's [GFX] messages
@@ -355,6 +382,7 @@ int main()
     testReadbackRefusals();
     testCaptureScreen();
     testCaptureProblems();
+    testReadSource();
     if (!writeFile("build/captures.txt", "boot messages and other prints are skipped\n" + g_captures +
                                          "[GFX] trailing lines too\n")) {
         printf("  FAIL: cannot write build/captures.txt\n"); g_fail++;

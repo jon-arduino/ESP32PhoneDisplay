@@ -8,6 +8,7 @@
 #include "../Protocol.h"
 #include "../GraphicsTransport.h"
 #include "../BackChannelParser.h"
+#include "../GfxSoloDisplay.h"
 
 // Nordic UART Service UUIDs
 static const char *SERVICE_UUID           = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
@@ -82,8 +83,9 @@ public:
     // Callbacks
     void onKey(std::function<void(uint8_t)> cb) override            { _bc.onKey(cb);   }
     void onRedrawRequest(std::function<void()> cb) override          { _bc.onRedrawRequest(cb); }
-    void onDisplayAvailable(std::function<void(bool)> cb) override   { _bc.onDisplayAvailable(cb); }
-    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _bc.onVersion(cb); }
+    void onDisplayAvailable(std::function<void(bool)> cb) override   { _solo.onAvailable = cb; }
+    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _solo.onVersion = cb; }
+    uint8_t displays(GfxDisplayInfo *list, uint8_t max) override { return _solo.list(list, max, canSend()); }
     void onPixelReply(PixelReplyFn cb) override {
         _bc.onPixelReply([cb](uint8_t cmd, const uint8_t *p, size_t n) { if (cb) cb(0, cmd, p, n); });
     }
@@ -152,6 +154,7 @@ private:
     // How long sendBytes() blocks when TX stream buffer is full.
 
     BackChannelParser _bc;
+    GfxSoloDisplay _solo;
     std::function<void()> _onConnected;
     std::function<void()> _onDisconnected;
 

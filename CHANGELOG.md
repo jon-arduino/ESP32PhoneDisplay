@@ -6,7 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- Screen readback (`readPixels`, `readChecksum`, `captureScreen`) works with browsers (ESP32WebDisplay): of several, the longest connected visible one answers, and a capture fails if that changes part way.
+- Screen readback (`readPixels`, `readChecksum`, `captureScreen`) works with browsers (ESP32WebDisplay).
+- `displays()` lists the connected displays and `setReadSource()` chooses which one is read. A readback request goes to that display only; with none chosen, the longest connected visible one. A capture reads one display throughout and fails if it disconnects.
 - Fix: with several browsers, a ping could be written inside a frame when one was behind.
 - Fix: a message printed by another task could break a row of a screen capture.
 - Examples are grouped in folders by audience (start here, port a sketch, survive reconnects, showcase); test sketches moved to `extras/tests`. New example `Port_GraphicsTest`.

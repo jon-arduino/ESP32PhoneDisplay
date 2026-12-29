@@ -1,5 +1,6 @@
 // ESP32PhoneDisplay.cpp
 #include "ESP32PhoneDisplay.h"
+#include <algorithm>
 #include "GraphicsProtocol.h"
 #include "Protocol.h"
 #include <string.h>
@@ -69,7 +70,8 @@ uint32_t ESP32PhoneDisplay::displayCaps()   const { return _transport.caps(); }
 
 void ESP32PhoneDisplay::sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen)
 {
-    if (unsupported(cmd, _transport)) return;
+    const bool targeted = _readTargeted && (cmd == GFX_CMD_READ_CHECKSUM || cmd == GFX_CMD_READ_PIXELS);
+    if (!targeted && unsupported(cmd, _transport)) return;     // one display's lack does not stop reading another
     if (frameTooBig(cmd, 4u + payloadLen)) return;
     const uint16_t len   = static_cast<uint16_t>(1 + payloadLen);
     const uint16_t total = static_cast<uint16_t>(3 + 1 + payloadLen);
@@ -953,6 +955,71 @@ void ESP32PhoneDisplay::pixelReply(uint8_t source, uint8_t cmd, const uint8_t *p
     if (r.got == r.total) { r.status = BC_PIXEL_OK; r.done = true; }
 }
 
+uint8_t ESP32PhoneDisplay::displays(GfxDisplayInfo *list, uint8_t max)
+{
+    GfxDisplayInfo d[GFX_MAX_DISPLAYS];
+    const uint8_t n = _transport.displays(d, GFX_MAX_DISPLAYS);
+    // Longest connected first; ids settle a tie, as they count up.
+    std::sort(d, d + n, [](const GfxDisplayInfo &a, const GfxDisplayInfo &b) {
+        return a.connectedMs != b.connectedMs ? a.connectedMs > b.connectedMs : a.id < b.id;
+    });
+    // Two transports can each have a "number 1" at one address: give the later one a free number.
+    bool shared[GFX_MAX_DISPLAYS] = {};
+    for (uint8_t i = 0; i < n; i++)
+        for (uint8_t k = 0; k < i; k++) {
+            if (strcmp(d[i].name, d[k].name)) continue;
+            shared[i] = shared[k] = true;
+            if (d[i].number == d[k].number) { d[i].number++; k = (uint8_t)-1; }   // look again
+        }
+    for (uint8_t i = 0; i < n; i++)
+        if (shared[i]) {
+            const size_t at = strlen(d[i].name);
+            snprintf(d[i].name + at, sizeof(d[i].name) - at, " (%u)", (unsigned)d[i].number);
+        }
+    const uint8_t out = n < max ? n : max;
+    for (uint8_t i = 0; i < out; i++) list[i] = d[i];
+    return out;
+}
+
+bool ESP32PhoneDisplay::setReadSource(uint32_t id)
+{
+    if (id) {
+        GfxDisplayInfo d[GFX_MAX_DISPLAYS];
+        const uint8_t n = displays(d, GFX_MAX_DISPLAYS);
+        uint8_t i = 0;
+        while (i < n && d[i].id != id) i++;
+        if (i == n) return false;
+    }
+    _readSource = id;
+    return true;
+}
+
+bool ESP32PhoneDisplay::chooseReader(const char *what, GfxDisplayInfo &chosen)
+{
+    GfxDisplayInfo d[GFX_MAX_DISPLAYS];
+    const uint8_t n = displays(d, GFX_MAX_DISPLAYS);
+    const uint32_t want = _captureSource ? _captureSource : _readSource;
+    if (want) {
+        for (uint8_t i = 0; i < n; i++) {
+            if (d[i].id != want) continue;
+            if (!d[i].canCapture) {
+                Serial.printf("[GFX] %s: display %u (%s) cannot be read\n", what, (unsigned)want, d[i].name);
+                return false;
+            }
+            chosen = d[i];
+            return true;
+        }
+        Serial.printf("[GFX] %s: display %u has disconnected\n", what, (unsigned)want);
+        return false;
+    }
+    for (int visible = 1; visible >= 0; visible--)
+        for (uint8_t i = 0; i < n; i++)
+            if (d[i].canCapture && (!visible || d[i].visible)) { chosen = d[i]; return true; }
+    if (!n && supports(GFX_CAP_READBACK)) { chosen = GfxDisplayInfo(); return true; }   // a transport that lists none
+    Serial.printf("[GFX] %s: the connected display has no pixel readback (update the app)\n", what);
+    return false;
+}
+
 bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, int16_t h,
                                  uint16_t *buf, uint32_t *crc, uint32_t timeoutMs)
 {
@@ -962,14 +1029,14 @@ bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, i
         Serial.printf("[GFX] %s: bad rectangle %d x %d or no buffer\n", what, (int)w, (int)h);
         return false;
     }
-    if (!supports(GFX_CAP_READBACK)) {
-        Serial.printf("[GFX] %s: the connected display has no pixel readback (update the app)\n", what);
-        return false;
-    }
     if (!_transport.canSend()) {
         Serial.printf("[GFX] %s: no display connected\n", what);
         return false;
     }
+    GfxDisplayInfo target;
+    if (!chooseReader(what, target)) return false;
+    _lastReadSource = target.id;
+    _transport.setReader(target.id);
     if (!_rdHooked) {
         _rdHooked = true;
         _transport.onPixelReply([this](uint8_t s, uint8_t c, const uint8_t *p, size_t n) { pixelReply(s, c, p, n); });
@@ -990,7 +1057,9 @@ bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, i
         _rd.lastMs = millis();
         req = GfxReadRectPayload{ _rdId, x, y, w, h };
     }
+    _readTargeted = target.id != 0;
     sendCommand(cmd, &req, sizeof(req));
+    _readTargeted = false;
     _transport.flush();
 
     // Wait for the answer.  The clock restarts with every part that arrives.
@@ -1123,32 +1192,28 @@ bool ESP32PhoneDisplay::captureScreen(Print &out, const char *label, int16_t x, 
                       (int)x, (int)y, (unsigned)width(), (unsigned)height());
         return false;
     }
-    if (!supports(GFX_CAP_READBACK) || !_transport.canSend()) {
-        uint32_t unused;
-        readChecksum(x, y, 1, 1, &unused, timeoutMs);    // fails at once and prints the reason
+    GfxDisplayInfo from;
+    if (!_transport.canSend() || !chooseReader("captureScreen", from)) {
+        if (!_transport.canSend()) Serial.println("[GFX] captureScreen: no display connected");
         return false;
     }
+    _captureSource = from.id;                            // one display for the whole picture
+    if (from.id)
+    {
+        const char *type = gfxDisplayTypeName(from.type);      // "web 192.168.1.28", or just "Bluetooth"
+        const bool named = strncmp(from.name, type, strlen(type)) != 0;
+        Serial.printf("[GFX] captureScreen: from display %u (%s%s%s)\n", (unsigned)from.id,
+                      named ? type : "", named ? " " : "", from.name);
+    }
     uint32_t t0 = millis();
-    int16_t  from = -1;                                 // source, and which display behind it
-    uint32_t reader = 0;
     bool ok = capWrite(out, label, x, y, w, h,
-        [&](int16_t yy, int16_t rows, uint16_t *buf) {
-            if (!readPixels(x, yy, w, rows, buf, timeoutMs)) return false;
-            int16_t s;
-            { std::lock_guard<std::mutex> g(_rdLock); s = _rd.source; }
-            const uint32_t id = _transport.readerId((uint8_t)s);
-            if (from < 0) { from = s; reader = id; }
-            else if (s == from && id != reader) {
-                Serial.println("[GFX] captureScreen: the display being read disconnected or was hidden");
-                return false;
-            }
-            return true;
-        },
+        [&](int16_t yy, int16_t rows, uint16_t *buf) { return readPixels(x, yy, w, rows, buf, timeoutMs); },
         [&](uint32_t crc) -> const char * {
             uint32_t now = 0;
             if (!readChecksum(x, y, w, h, &now, timeoutMs)) return "OK";   // could not check: keep what arrived
             return now == crc ? "OK" : "CHANGED";
         });
+    _captureSource = 0;
     Serial.printf("[GFX] captureScreen: %d x %d %s in %lu ms\n", (int)w, (int)h, ok ? "done" : "FAILED",
                   (unsigned long)(millis() - t0));
     return ok;

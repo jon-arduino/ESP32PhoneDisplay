@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <functional>
+#include "GfxDisplays.h"
 #include "Protocol.h"
 
 class Adafruit_GFX;   // a real display (TFT) attached next to the remote displays, see localDisplay()
@@ -95,10 +96,25 @@ public:
     using PixelReplyFn = std::function<void(uint8_t source, uint8_t cmd, const uint8_t *payload, size_t len)>;
     virtual void onPixelReply(PixelReplyFn cb) {}
 
-    // Where several displays answer as one source, one of them is picked to answer readback; this
-    // identifies the one last picked for that source, so a capture can tell that it changed.
-    // 0 (default) = there is nothing to pick.
-    virtual uint32_t readerId(uint8_t source) const { (void)source; return 0; }
+    // The displays connected now; returns how many were put in list.  The default is one, of type
+    // Other, while canSend() is true: enough for a custom transport.
+    virtual uint8_t displays(GfxDisplayInfo *list, uint8_t max) {
+        if (!canSend()) { _soloId = 0; return 0; }
+        if (!max) return 0;
+        if (!_soloId || _soloEpoch != linkEpoch()) { _soloId = gfxNewDisplayId(); _soloEpoch = linkEpoch(); _soloSince = millis(); }
+        GfxDisplayInfo d;
+        d.id = _soloId;
+        strncpy(d.name, gfxDisplayTypeName(d.type), sizeof(d.name) - 1);
+        d.connectedMs = millis() - _soloSince;
+        d.caps = caps();
+        d.protocol = protocolLevel();
+        d.canCapture = (d.caps & GFX_CAP_READBACK) != 0;
+        list[0] = d;
+        return 1;
+    }
+    // Send the readback requests that follow to this display only (an id from displays();
+    // 0 = the transport chooses).  Only matters where one transport has several displays.
+    virtual void setReader(uint32_t id) { (void)id; }
 
     // Font cache answers (BC_CMD_FONT_HAVE, see Protocol.h), used by ESP32PhoneDisplay::setFont().
     // source tells displays apart when there are several (MultiTransport passes its entry number,
@@ -139,4 +155,7 @@ public:
     // Called by RemoteTouchScreen from the sketch task whenever the sketch looks at touch, so a
     // real touch panel can be polled without any extra call in the sketch.  No-op by default.
     virtual void pollInput() {}
+
+private:
+    uint32_t _soloId = 0, _soloEpoch = 0, _soloSince = 0;   // for the default displays()
 };

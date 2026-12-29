@@ -105,6 +105,38 @@ static void oneAnswersReadback()
     CHECK(from == std::vector<uint8_t>{3} && t.readerId() != two);
 }
 
+// A read request reaches the chosen client alone, after what was drawn before it.
+static void requestGoesToOne()
+{
+    FakeLink link;
+    GfxClients t(link, "[Test]");
+    CHECK(t.begin(16384) && t.add(1, "10.0.0.5") && t.add(2, "10.0.0.5") && t.add(3, "10.0.0.9"));
+    GfxDisplayInfo d[4];
+    CHECK(t.displays(d, 4, GfxDisplayType::Web) == 3);
+    CHECK(d[0].number == 1 && d[1].number == 2 && d[2].number == 1 && d[0].id < d[1].id && !strcmp(d[2].name, "10.0.0.9"));
+    link.peer.clear();
+    const auto dot = cmd(GFX_CMD_DRAW_PIXEL, std::vector<uint8_t>(996, 7)),
+               read = cmd(GFX_CMD_READ_CHECKSUM, {1, 0, 0, 0, 0, 8, 0, 8, 0});
+    std::vector<uint8_t> drawn;
+    for (int i = 0; i < 5; i++) { send(t, dot); drawn = join(drawn, dot); }
+    t.setReader(d[1].id);
+    send(t, read);                                       // the backlog is more than one piece
+    send(t, dot);
+    t.drain();
+    CHECK(link.peer[1].got == join(drawn, dot) && link.peer[3].got == join(drawn, dot));
+    CHECK(link.peer[2].got == join(join(drawn, read), dot));
+    CHECK(t.readerId() == d[1].id);
+    t.remove(2);
+    link.peer.clear();
+    send(t, read);                                       // the chosen one has gone: nobody gets it
+    t.drain();
+    CHECK(link.peer[1].got.empty() && link.peer[3].got.empty());
+    CHECK(t.add(4, "10.0.0.5") && t.displays(d, 4, GfxDisplayType::Web) == 3);
+    int two = 0;
+    for (int i = 0; i < 3; i++) two += !strcmp(d[i].name, "10.0.0.5") && d[i].number == 2;
+    CHECK(two == 1);                                     // the freed number is used again
+}
+
 int main()
 {
     Serial.quiet = true;
@@ -327,6 +359,7 @@ int main()
 
     pingBetweenFrames();
     oneAnswersReadback();
+    requestGoesToOne();
     printf("%s clients\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }
