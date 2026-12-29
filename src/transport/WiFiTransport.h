@@ -12,7 +12,7 @@
 #include "../GraphicsProtocol.h"
 #include "../Protocol.h"
 #include "../BackChannelParser.h"
-#include "PingPong.h"
+#include "Pingpong.h"
 
 // -----------------------------------------------------------------------------
 //  WiFiTransport — WiFi transport for ESP32PhoneDisplay
