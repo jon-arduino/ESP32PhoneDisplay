@@ -65,6 +65,9 @@ passwords. The build cache, `~/.cache/esp-run`, does hold them.
     extras/tools/esp.py list
     extras/tools/esp.py boards
 
+The list and the menu show sketches sitting directly in `examples/` first, then each folder under
+it with its name as a heading, then `extras/tests`. Name a sketch without its folder.
+
 `run` shows the Serial output until Ctrl-C, `--seconds` or `--until <text>`. The board is
 detected from its chip; use `--board` and `--port` to choose.
 
