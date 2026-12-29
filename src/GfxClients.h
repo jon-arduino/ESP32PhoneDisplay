@@ -21,6 +21,7 @@
 #include "BackChannelParser.h"
 #include "GfxHistory.h"
 #include "GfxInputOwner.h"
+#include "GfxMemory.h"
 #include "GfxSharedBuffer.h"
 #include "GraphicsProtocol.h"
 #include "GraphicsTransport.h"
@@ -48,11 +49,18 @@ public:
     // tag starts the log lines, e.g. "[Web]".
     GfxClients(GfxClientLink &link, const char *tag) : _link(link), _tag(tag) { wire(); }
 
+    // Takes a smaller buffer when there is no memory for the size asked for, down to one
+    // full-size frame.  capacity() tells what it got.
     bool begin(size_t capacity)
     {
-        _begun = _tx.begin(capacity);
-        return _begun;
+        if (capacity < GFX_MAX_FRAME_BYTES) capacity = GFX_MAX_FRAME_BYTES;
+        for (;;) {
+            _begun = gfxRoomFor(capacity) && _tx.begin(capacity);
+            if (_begun || capacity == GFX_MAX_FRAME_BYTES) return _begun;
+            capacity = capacity / 2 > GFX_MAX_FRAME_BYTES ? capacity / 2 : GFX_MAX_FRAME_BYTES;
+        }
     }
+    size_t capacity() const { return _tx.capacity(); }
 
     // ── Clients ───────────────────────────────────────────────────────────────
     // Returns false when all places are taken: the transport should refuse the newcomer.
@@ -190,16 +198,18 @@ public:
             {
                 std::lock_guard<std::mutex> g(_m);
                 out.swap(c.join);
-                const size_t had = out.size(), more = _tx.pending(c.reader);
-                out.resize(had + more);
-                if (more) _tx.read(c.reader, out.data() + had, more);
             }
-            if (out.empty()) continue;
-            _stats.bytesOut = _stats.bytesOut + out.size();
-            if (!_link.write(c.id, out.data(), out.size())) {       // batch lost: the picture is now wrong,
-                _stats.sendFails = _stats.sendFails + 1;            // so drop it; it reconnects
-                drop(i, "send failed");                             // and is painted again
+            if (!out.empty()) {                             // the paint goes by itself, and is freed
+                if (!write(i, out)) continue;               // before the next copy is made
+                std::vector<uint8_t>().swap(out);
+                if (!_link.ready(c.id)) continue;
             }
+            {
+                std::lock_guard<std::mutex> g(_m);
+                out.resize(_tx.pending(c.reader));
+                if (!out.empty()) _tx.read(c.reader, out.data(), out.size());
+            }
+            if (!out.empty()) write(i, out);
         }
     }
 
@@ -296,6 +306,15 @@ private:
         }
     }
 
+    bool write(int i, const std::vector<uint8_t> &out)
+    {
+        _stats.bytesOut = _stats.bytesOut + out.size();
+        if (_link.write(_c[i].id, out.data(), out.size())) return true;
+        _stats.sendFails = _stats.sendFails + 1;        // batch lost: the picture is now wrong,
+        drop(i, "send failed");                         // so drop it; it reconnects and is painted again
+        return false;
+    }
+
     int find(uint32_t id) const
     {
         for (int i = 0; i < MAX; i++) if (_c[i].used && _c[i].id == id) return i;
@@ -344,18 +363,28 @@ private:
         c.join.clear();
         c.painted = false;
         if (_tx.hasHistory()) {
-            std::vector<uint8_t> past(_tx.historySize());
-            _tx.copyHistory(past.data());
-            _history.prelude(c.join);
-            for (size_t at = 0; at + 4 <= past.size();) {          // the history is whole frames
-                const size_t n = 3 + (past[at + 1] | (past[at + 2] << 8));
-                if (at + n > past.size()) break;
-                if (GfxHistory::replayable(GfxHistory::command(&past[at], n)))
-                    c.join.insert(c.join.end(), past.begin() + at, past.begin() + at + n);
-                at += n;
+            const size_t history = _tx.historySize(), need = _history.preludeBound() + history;
+            if (gfxRoomFor(need, 2)) {                  // ours, and the one the server makes to send it
+                c.join.reserve(need);
+                _history.prelude(c.join);
+                size_t to = c.join.size();
+                c.join.resize(to + history);
+                _tx.copyHistory(c.join.data() + to);
+                for (size_t at = to, end = c.join.size(); at + 4 <= end;) {   // the history is whole frames
+                    const size_t n = 3 + (c.join[at + 1] | (c.join[at + 2] << 8));
+                    if (at + n > end) break;
+                    if (GfxHistory::replayable(GfxHistory::command(&c.join[at], n))) {
+                        memmove(&c.join[to], &c.join[at], n);
+                        to += n;
+                    }
+                    at += n;
+                }
+                c.join.resize(to);
+                // A font the history only asked about is in the first client's cache, maybe not in others'.
+                c.painted = _count == 0 || _history.fontsComplete();
+            } else {
+                Serial.printf("%s not enough memory to paint from the history (%u bytes)\n", _tag, (unsigned)need);
             }
-            // A font the history only asked about is in the first client's cache, maybe not in others'.
-            c.painted = _count == 0 || _history.fontsComplete();
         }
         c.reader = _tx.addReader();
     }

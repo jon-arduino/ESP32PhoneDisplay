@@ -204,6 +204,50 @@ int main()
     u.service();
     CHECK(!p.open);
 
+    FakeLink link3;                                     // short of memory: a smaller buffer, and a
+    GfxClients s(link3, "[Test]");                      // newcomer is left to the sketch
+    gfxMemoryLimit() = 7000;
+    CHECK(s.begin(24576) && s.capacity() == 6144);
+    send(s, clear);
+    send(s, dot);
+    int asked = 0;
+    s.onDisplayAvailable([&](bool on) { asked += on; });
+    s.add(1);
+    say(s, 1, BC_CMD_DISPLAY_AVAILABLE, {1});
+    s.drain();
+    CHECK(!link3.peer[1].got.empty());                  // small history: still painted
+    gfxMemoryLimit() = 100;
+    s.add(2);
+    say(s, 2, BC_CMD_DISPLAY_AVAILABLE, {1});
+    s.drain();
+    CHECK(link3.peer[2].got.empty() && asked == 2);
+    send(s, dot);
+    s.drain();
+    CHECK(link3.peer[2].got == dot);
+    gfxMemoryLimit() = SIZE_MAX;
+    GfxClients tiny(link3, "[Test]");
+    CHECK(tiny.begin(10) && tiny.capacity() == GFX_MAX_FRAME_BYTES);
+
+    std::vector<uint8_t> font(16, 0);                   // no memory to keep a font: ask for a repaint
+    font[0] = 1; font[1] = 9; font[10] = 10; font[12] = 0xE8; font[13] = 3;    // 10 glyphs, 1000 B
+    GfxClients f(link3, "[Test]");
+    f.begin(24576);
+    int again = 0;
+    f.onDisplayAvailable([&](bool on) { again += on; });
+    link3.peer.clear();
+    f.add(1);
+    say(f, 1, BC_CMD_DISPLAY_AVAILABLE, {1});
+    send(f, clear);
+    gfxMemoryLimit() = 1000;
+    send(f, cmd(GFX_CMD_FONT_DEFINE, font));
+    std::vector<uint8_t> chunk(5 + 1070, 0);             // all of its data: complete, if it was kept
+    chunk[0] = 1;
+    send(f, cmd(GFX_CMD_FONT_CHUNK, chunk));
+    gfxMemoryLimit() = SIZE_MAX;
+    f.add(2);
+    say(f, 2, BC_CMD_DISPLAY_AVAILABLE, {1});
+    CHECK(again == 2);
+
     printf("%s clients\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }
