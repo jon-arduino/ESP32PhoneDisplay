@@ -32,7 +32,7 @@ void send(const uint8_t *data, uint16_t len) override;
 bool canSend() const override;
 ```
 
-Optionally implement `flush()`, `reset()`, and `onTouch()`. See `examples/CustomTransport` for a complete example.
+Optionally implement `flush()`, `reset()`, and `onTouch()`. See `examples/4_Showcase/CustomTransport` for a complete example.
 
 ### Protocol
 
@@ -40,7 +40,7 @@ GFX command opcodes and payload structures are in `src/GraphicsProtocol.h`. Back
 
 ### Testing
 
-Flash `examples/BandwidthTest` to measure transport throughput. Flash `examples/SerialTest` to verify protocol encoding without needing the iOS app.
+Flash `extras/tests/BandwidthTest` to measure transport throughput.
 
 ## Code Style
 

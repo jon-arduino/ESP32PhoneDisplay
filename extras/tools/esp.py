@@ -80,13 +80,39 @@ def pio_python():
 
 
 # ── examples ──────────────────────────────────────────────────────────────────
-def examples():
-    found = {}
+def sketches(folder):
+    """{name: path} of the sketch folders directly inside folder."""
+    return {d.name: d for d in sorted(folder.glob("*")) if d.is_dir() and list(d.glob("*.ino"))}
+
+
+def example_groups():
+    """[(header, {name: path})]: examples/ itself first (no header), then each folder
+    under it, then extras/tests. Both repos share a group of the same name."""
+    top, groups, tests = {}, {}, {}
     for repo in (ROOT, WEB):
-        for d in sorted((repo / "examples").glob("*")):
-            if list(d.glob("*.ino")):
-                found[d.name] = d
-    return found
+        top.update(sketches(repo / "examples"))
+        for folder in sorted((repo / "examples").glob("*")):
+            if folder.name not in top and (found := sketches(folder)):
+                groups.setdefault(folder.name, {}).update(found)
+        tests.update(sketches(repo / "extras" / "tests"))
+    listed = [("", top)] + sorted(groups.items()) + [("extras/tests", tests)]
+    return [(header, found) for header, found in listed if found]
+
+
+def examples():
+    """{name: path} of every example, in the order they are listed."""
+    return {name: d for _, found in example_groups() for name, d in found.items()}
+
+
+def show_examples(line):
+    """Print the groups, one line(number, name, path) per example."""
+    number = 0
+    for header, found in example_groups():
+        if header:
+            say(f"\n{header}")
+        for name, d in found.items():
+            number += 1
+            say(line(number, name, d))
 
 
 def find_example(name):
@@ -104,8 +130,7 @@ def choose_example():
     if not sys.stdin.isatty():
         raise CannotRun("which example? (see: esp.py list)")
     names = list(examples())
-    for i, name in enumerate(names, 1):
-        say(f"{i:3}  {name}")
+    show_examples(lambda number, name, d: f"{number:3}  {name}")
     while True:
         try:
             answer = input("\nNumber or name (Enter to quit): ").strip()
@@ -547,8 +572,8 @@ def main():
     args = ap.parse_args()
 
     if args.command == "list":
-        for name, d in examples().items():
-            say(f"{name:28} {d.parents[1].name}")
+        show_examples(lambda number, name, d:
+                      f"  {name:30} {ROOT.name if ROOT in d.parents else WEB.name}")
         return 0
     if args.command == "boards":
         for name, b in BOARDS.items():
