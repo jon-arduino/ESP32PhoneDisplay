@@ -41,6 +41,14 @@
 //    * calls are made from the sketch task and take as long as the TFT needs, so a slow TFT slows
 //      the sketch exactly as it would without any phone
 //
+//  Shared buffer
+//    A transport that can read a shared log (shareLog(), see GraphicsTransport.h) gets each
+//    frame from one buffer that they all read, instead of a copy of its own through send().
+//    Together they count as one set of displays: a display joining one of them is painted from
+//    the history, and the sketch hears onConnected/onDisplayAvailable(true) again only if the
+//    history could not paint it.  The slowest one makes send() wait, up to GfxLog::WAIT_MS
+//    (10 s, not the stall limit below), and is then dropped.  Other transports are unaffected.
+//
 //  Flow control (stage 1 of MultiDisplayPlan.md)
 //    Throttle to the slowest display: send() waits while any entry's buffer is
 //    full, exactly as it does today with one display.  Small draws fit in the
@@ -55,7 +63,7 @@
 //  Events (each entry fires through here)
 //    onConnected     every time an entry connects
 //    onDisconnected  when the LAST entry disconnects
-//    onDisplayAvailable(true)   every time any display becomes available
+//    onDisplayAvailable(true)   every time any display becomes available (but see Shared buffer)
 //                               (the sketch repaints; all displays get it)
 //    onDisplayAvailable(false)  when no display is available any more
 //    onRedrawRequest  from any display, at most once per redrawMinGapMs()
@@ -87,14 +95,18 @@
 // -----------------------------------------------------------------------------
 
 #include "../GfxInputOwner.h"
+#include "../GfxLog.h"
 #include "../GraphicsTransport.h"
 #include "../GraphicsProtocol.h"
+#include <memory>
 #include <mutex>
 
 class MultiTransport : public GraphicsTransport
 {
 public:
     static constexpr uint8_t MAX_ENTRIES = 4;
+
+    ~MultiTransport() override { if (_log) _log->repaint = nullptr; }   // the transports may outlive it
 
     // Add a transport (before its begin()).  Returns false when full or when
     // the same transport is added twice.
@@ -104,6 +116,7 @@ public:
         if (_n >= MAX_ENTRIES) return false;
         uint8_t i = _n++;
         _e[i].t = &t;
+        offerLog(i);
 
         t.onConnected([this, i]()      { entryConnected(i); });
         t.onDisconnected([this, i]()   { entryDisconnected(i); });
@@ -237,9 +250,15 @@ public:
         }
         sendQueries();                              // before the frame (and so before any repaint)
         const bool read = gfxIsReadRequest(data, len);
+        // Once for all that share the log, with or without displays (it is the history too).
+        if (!read && _log && _log->capacity() >= len) _log->write(data, len);
         for (uint8_t i = 0; i < _n; i++) {
             if (read && _readEntry >= 0 && i != _readEntry) continue;
             GraphicsTransport *t = _e[i].t;
+            if (_e[i].shares) {
+                if (read && t->canSend()) t->send(data, len);   // for one display, not for the log
+                continue;
+            }
             if (!t->canSend()) {
                 if (t->keepsHistory()) t->send(data, len);   // no display: record only, never waits
                 continue;
@@ -358,6 +377,7 @@ public:
 private:
     struct Entry {
         GraphicsTransport *t         = nullptr;
+        bool               shares    = false;   // reads _log
         volatile bool      connected = false;   // from the entry's own events
         volatile bool      available = false;
         volatile bool      queryPending = false; // send GFX_CMD_VERSION_QUERY at the next send()/flush()
@@ -365,6 +385,35 @@ private:
         volatile uint16_t  level     = GFX_PROTOCOL_1_0;
         volatile uint32_t  caps      = GFX_CAPS_UNKNOWN;
     };
+
+    // The log is made for the first transport that wants it, so others cost no memory.
+    void offerLog(uint8_t i)
+    {
+        std::shared_ptr<GfxLog> log = _log ? _log : std::make_shared<GfxLog>();
+        if (!_e[i].t->shareLog(log)) return;
+        _e[i].shares = true;
+        if (_log) return;
+        _log = log;
+        _log->repaint = [this]() { repaintAll(); };
+    }
+
+    // Is another entry that reads the log connected (or showing)?  Caller holds _m.
+    bool sharedWith(uint8_t i, bool showing) const
+    {
+        if (!_e[i].shares) return false;
+        for (uint8_t k = 0; k < _n; k++)
+            if (k != i && _e[k].shares && (showing ? _e[k].available : _e[k].connected)) return true;
+        return false;
+    }
+
+    // A display joined that the history could not paint: the sketch draws again, for everyone.
+    void repaintAll()
+    {
+        _linkEpoch = _linkEpoch + 1;                          // fonts too
+        if (_onAvailable)    _onAvailable(true);
+        else if (_onRedraw)  _onRedraw();
+        else if (_onConnected) _onConnected();
+    }
 
     // The attached TFT is available from the start: tell the sketch once (from the sketch task,
     // so its repaint flag is set after it has installed its callbacks) so it paints the TFT.
@@ -436,7 +485,11 @@ private:
     // ── Event aggregation ─────────────────────────────────────────────────────
     void entryConnected(uint8_t i)
     {
-        _e[i].connected = true;
+        {
+            std::lock_guard<std::mutex> g(_m);
+            _e[i].connected = true;
+            if (sharedWith(i, false)) return;                 // it gets the history: nothing to redraw
+        }
         _linkEpoch = _linkEpoch + 1;
         if (_onConnected) _onConnected();
     }
@@ -468,12 +521,12 @@ private:
             bool was = _e[i].available;
             _e[i].available = on;
             if (on) {
-                fire = true;                          // every join: repaint all
-                _linkEpoch = _linkEpoch + 1;          // ...and send fonts again
-                _e[i].known = false;                  // ask again: it may be a different display
-                _e[i].queryPending = true;
+                fire = !sharedWith(i, true);          // every join: repaint all (the log paints its own)
+                if (fire) _linkEpoch = _linkEpoch + 1;   // ...and send fonts again
+                // A transport sharing the log asks each of its displays itself.
+                if (!_e[i].shares) { _e[i].known = false; _e[i].queryPending = true; }
             } else {
-                _e[i].known = false;
+                if (!_e[i].shares) _e[i].known = false;
                 fire = was;
                 for (uint8_t k = 0; k < _n; k++) if (_e[k].available) fire = false;  // others remain
                 if (_local) fire = false;                                           // the TFT is always there
@@ -536,6 +589,7 @@ private:
     static constexpr uint8_t LOCAL = MAX_ENTRIES;       // slot of the attached real display
     Entry    _e[MAX_ENTRIES + 1];
     uint8_t  _n = 0;
+    std::shared_ptr<GfxLog> _log;                       // for the entries that share it
     Adafruit_GFX *_local = nullptr;
     uint32_t _localId = 0, _localSince = 0;
     int8_t   _readEntry = -1;                           // where read requests go, -1 = everywhere

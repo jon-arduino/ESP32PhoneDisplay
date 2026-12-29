@@ -2,9 +2,11 @@
 
 #include <Arduino.h>
 #include <functional>
+#include <memory>
 #include "GfxDisplays.h"
 #include "Protocol.h"
 
+class GfxLog;         // GfxLog.h: the buffer several transports can share, see shareLog()
 class Adafruit_GFX;   // a real display (TFT) attached next to the remote displays, see localDisplay()
 
 // -----------------------------------------------------------------------------
@@ -38,6 +40,12 @@ public:
     // True when the transport records frames even while canSend() is false, to paint a display
     // that joins later.  MultiTransport then hands it every frame.
     virtual bool keepsHistory() const { return false; }
+
+    // Read the outgoing frames from this log instead of getting them through send().  MultiTransport
+    // offers its log to every transport added to it, and writes each frame to it once for all
+    // that accept.  send() is then only called with read requests.  A transport that accepts
+    // must read the log until the log is let go (GfxClients::share does it all).  Default: no.
+    virtual bool shareLog(const std::shared_ptr<GfxLog> &log) { (void)log; return false; }
 
     // Returns true when the transport is ready to accept data.
     // ESP32PhoneDisplay checks this before sending — if false, commands
