@@ -40,6 +40,29 @@ int main()
         CHECK(b.addReader() == -1);
     }
 
+    // The mark: replay from the last clear screen, while it still fits.
+    {
+        GfxSharedBuffer m;
+        m.begin(10);
+        const uint8_t d[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        uint8_t out[10];
+        CHECK(!m.hasHistory());
+        m.append(d, 4);
+        m.append(d + 4, 3);
+        m.mark(3);
+        CHECK(m.hasHistory() && m.historySize() == 3);
+        m.append(d, 6);                       // wraps; 9 bytes since the mark still fit
+        CHECK(m.historySize() == 9);
+        m.copyHistory(out);
+        CHECK(out[0] == 5 && out[2] == 7 && out[3] == 1 && out[8] == 6);
+        m.append(d, 2);
+        CHECK(!m.hasHistory() && m.historySize() == 0);
+        m.mark();
+        CHECK(m.hasHistory() && m.historySize() == 0);
+        m.clear();
+        CHECK(!m.hasHistory());
+    }
+
     // Random traffic: every reader must get exactly the bytes written since it joined.
     srand(1);
     GfxSharedBuffer b;

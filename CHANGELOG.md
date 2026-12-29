@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 `GfxSharedBuffer`: one outgoing ring that several displays can read, for more than one browser at once (in progress).
 
+`GfxHistory`: what a display that joins late needs to be painted (in progress).
+
 `esp.py test ble` and `test all` take `--device` to run the app on a connected iPhone or iPad.
 
 `BLE_SelfTest` over WiFi waits 5 seconds after the app connects before it starts.

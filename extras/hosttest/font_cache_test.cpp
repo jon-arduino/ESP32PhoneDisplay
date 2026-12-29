@@ -491,6 +491,39 @@ static void testMulti()
     }
 }
 
+// A transport that records for displays joining later (WebTransport): a font set while nothing
+// is connected must still be sent, once, or the recording has no font.
+struct Recorder : GraphicsTransport {
+    std::vector<uint8_t> cmds;
+    bool history = true;
+    void send(const uint8_t *d, uint16_t n) override { if (n >= 4) cmds.push_back(d[3]); }
+    bool canSend() const override { return false; }
+    bool keepsHistory() const override { return history; }
+    size_t count(uint8_t c) const { size_t k = 0; for (uint8_t x : cmds) k += x == c; return k; }
+};
+
+static void testRecorded()
+{
+    for (bool multi : {false, true}) {
+        Recorder r;
+        MultiTransport m;
+        if (multi) m.add(r);
+        ESP32PhoneDisplay d(multi ? (GraphicsTransport &)m : (GraphicsTransport &)r);
+        d.begin(320, 240);
+        d.setFont(kAllFonts[0].font);
+        d.print("abc");
+        CHECK(r.count(GFX_CMD_FONT_DEFINE) == 1, "multi %d: %zu FONT_DEFINE recorded, expected 1", multi, r.count(GFX_CMD_FONT_DEFINE));
+        CHECK(r.count(GFX_CMD_FONT_CHUNK) >= 1 && r.count(GFX_CMD_WRITE_CHAR) == 3, "multi %d: font data or text missing", multi);
+    }
+    Recorder r;                                        // no history: nothing to send to, as before
+    r.history = false;
+    ESP32PhoneDisplay d(r);
+    d.begin(320, 240);
+    d.setFont(kAllFonts[0].font);
+    d.print("abc");
+    CHECK(r.count(GFX_CMD_FONT_DEFINE) == 0, "sent a font to nobody");
+}
+
 int main()
 {
     Serial.quiet = true;
@@ -502,6 +535,7 @@ int main()
     testManyFonts();
     testEditedFont();
     testMulti();
+    testRecorded();
     printf(g_fail ? "\n%d check(s) FAILED\n" : "\nAll font tests passed\n", g_fail);
     return g_fail ? 1 : 0;
 }
