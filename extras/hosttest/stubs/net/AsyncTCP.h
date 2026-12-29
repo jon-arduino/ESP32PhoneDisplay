@@ -1,12 +1,13 @@
 // A socket the test can watch and hold back.
 #pragma once
 #include <WiFi.h>
+#include <atomic>
 #include <vector>
 
 struct Phone {                        // the far end; outlives the AsyncClient the transport deletes
     std::vector<uint8_t> got;
     bool closed = false, deleted = false;
-    size_t room = 5744;               // what space() says
+    std::atomic<size_t> room{5744};  // what space() says
     size_t most = 5744;               // what one add() takes
     int refuse = 0;                   // add() calls that take nothing
 };
@@ -20,7 +21,7 @@ public:
     size_t add(const char *d, size_t n)
     {
         if (phone.refuse) { phone.refuse--; return 0; }
-        n = std::min(n, std::min(phone.most, phone.room));
+        n = std::min(n, std::min(phone.most, phone.room.load()));
         phone.got.insert(phone.got.end(), d, d + n);
         return n;
     }

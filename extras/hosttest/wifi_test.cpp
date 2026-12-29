@@ -3,6 +3,7 @@
 #include <transport/WiFiTransport.h>
 #include <transport/MultiTransport.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <map>
 
@@ -101,7 +102,28 @@ static void alone()
     CHECK(c.closed && disconnects == 2);
     wifi.setHeartbeat(3000, 9000);
 
-    // Stops reading: the sketch waits for it, then it is dropped.
+    // flush() returns only when the frame has been handed to the socket.
+    Phone s;
+    connect(s, 8);
+    wifi.flush();
+    s.got.clear();
+    s.room = 0;
+    send(dot);
+    std::atomic<bool> freed{false};
+    std::thread later([&] { delay(100); freed = true; s.room = 5744; });
+    wifi.flush();
+    CHECK(freed && count(s.got, dot) == 1 && !s.closed);
+    later.join();
+
+    // ...and a phone that takes nothing for 5 s is dropped, which ends the wait.
+    s.room = 0;
+    send(dot);
+    std::thread skip([&] { delay(100); hostSkipMs += 5100; });
+    wifi.flush();
+    skip.join();
+    CHECK(s.closed && s.deleted && disconnects == 3);
+
+    // Stops reading with the buffer full: the sketch waits for it, then it is dropped.
     Phone e;
     connect(e, 8);
     wifi.flush();
@@ -110,7 +132,7 @@ static void alone()
     CHECK(!e.closed);
     hostSkipMs += GfxLog::WAIT_MS - 100;
     send(big);
-    CHECK(e.closed && e.deleted && disconnects == 3);
+    CHECK(e.closed && e.deleted && disconnects == 4);
 
     // dropLink(): gone, and new connections are refused for that long.
     Phone f, g, h;

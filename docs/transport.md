@@ -16,17 +16,16 @@ The buffering is `GfxClients`, the same code that serves browsers:
 
 ```
 send()  → appends ONE complete frame to the outgoing buffer (waits while it is full)
-flush() → hands what is waiting to TCP, as far as TCP will take it now
+flush() → returns when what is waiting has been handed to TCP
 background task (core 0):
     - sends what is waiting, in pieces of up to 2 KB
     - puts the ping between frames, never inside one
-    - drops a phone that has sent nothing for 9 s
+    - drops a phone that has sent nothing for 9 s, or taken nothing for 5 s
 ```
 
 The buffer is 8 KB, or 16 KB with PSRAM; `setBufferSize()` changes it. It keeps what was
 drawn since the last `fillScreen()` or `begin()` while that fits, and a phone that connects
-is painted from it, also with what was drawn while no phone was there. A phone that stops
-reading is dropped when the sketch has waited 10 s for room.
+is painted from it, also with what was drawn while no phone was there.
 
 In a `MultiTransport`, `WiFiTransport` and the browser transport (ESP32WebDisplay) read one
 shared buffer, so each command is stored once. A display that joins is painted from it and

@@ -113,6 +113,8 @@ public:
         c.level = GFX_PROTOCOL_1_0;
         c.caps = GFX_CAPS_UNKNOWN;
         c.since = millis();
+        c.taken = 0;
+        c.movedMs = millis();
         c.number = 1;                           // the lowest free one at this address
         for (bool taken = true; taken; ) {
             taken = false;
@@ -225,8 +227,41 @@ public:
                 sendPing(c);
             }
             sendPing(c);
+            checkStall(i);
         }
     }
+
+    // drain(), then wait until at least one client has been handed everything that was waiting,
+    // so that a sketch which flushes each frame goes no faster than its fastest display takes
+    // them.  Use with setStallMs(), which ends the wait for displays that take nothing.
+    void flushWait()
+    {
+        uint32_t who[MAX] = {}, until[MAX] = {};
+        {
+            std::lock_guard<std::mutex> g(_log->mutex);
+            for (int i = 0; i < MAX; i++)
+                if (_c[i].used && _c[i].reader >= 0) { who[i] = _c[i].serial; until[i] = _c[i].taken + (uint32_t)waiting(_c[i]); }
+        }
+        for (;;) {
+            drain();
+            bool left = false;                  // is any of them still there and behind?
+            {
+                std::lock_guard<std::mutex> g(_log->mutex);
+                for (int i = 0; i < MAX; i++) {
+                    const Client &c = _c[i];
+                    if (!who[i] || !c.used || c.serial != who[i] || c.reader < 0) continue;
+                    if (((int32_t)(c.taken - until[i]) >= 0 || !waiting(c)) && !c.reqLen) return;   // (or cleared)
+                    left = true;
+                }
+            }
+            if (!left) return;
+            delay(1);
+        }
+    }
+
+    // Drop a client that takes nothing for this long while something waits for it.  0 = only
+    // when the buffer is full (GfxLog::WAIT_MS).
+    void setStallMs(uint32_t ms) { _stallMs = ms; }
 
     // Call often from the transport's task: closes silent clients and pings the rest.
     void service()
@@ -335,6 +370,8 @@ private:
         int      reader = -1;                 // its place in _log->ring, -1 = dropped, being closed
         std::vector<uint8_t> join;            // what it gets before anything else
         size_t   joinAt = 0;                  // ...and how much of that has gone
+        uint32_t taken = 0;                   // bytes of picture handed on for it
+        uint32_t movedMs = 0;                 // when it last took some, or had nothing to take
         bool     painted = false;             // the history covered the whole picture
         bool     joining = false;             // has not said it is showing yet
         bool     visible = false;             // page in front (AVAILABLE)
@@ -406,11 +443,30 @@ private:
         if (c.pingDue || c.askDue) { const size_t to = c.head < 3 ? 3 - c.head : c.left; if (n > to) n = to; }
         if (!n || !gfxRoomFor(n, SEND_RESERVE)) return 0;
         if (c.reqLen) c.reqAfter -= n;
+        c.taken += (uint32_t)n;
+        c.movedMs = millis();
         if (!joining) return _log->ring.read(c.reader, _out, n);
         memcpy(_out, c.join.data() + c.joinAt, n);
         c.joinAt += n;
         if (c.joinAt == c.join.size()) { std::vector<uint8_t>().swap(c.join); c.joinAt = 0; }
         return n;
+    }
+
+    // Bytes of picture not yet handed on.  Caller holds the log's mutex.
+    size_t waiting(const Client &c) const { return c.join.size() - c.joinAt + _log->ring.pending(c.reader); }
+
+    void checkStall(int i)
+    {
+        Client &c = _c[i];
+        if (!_stallMs || !c.used) return;
+        {
+            std::lock_guard<std::mutex> g(_log->mutex);
+            if (c.reader < 0) return;                         // being closed already
+            if (!waiting(c)) { c.movedMs = millis(); return; }
+            if (millis() - c.movedMs <= _stallMs) return;
+            unread(i);                                        // nobody waits for it any more
+        }
+        drop(i, "took nothing for too long");
     }
 
     static bool betweenFrames(const Client &c) { return c.head == 0; }
@@ -642,6 +698,7 @@ private:
     volatile uint32_t _target = 0;         // the one asked for, 0 = pick
     uint32_t          _lastPingMs = 0, _pingMs = PING_MS, _deadMs = DEAD_MS;
     std::function<void()>                                   _onPingSent, _onPong;
+    uint32_t          _stallMs = 0;
     GfxInputOwner     _input;
     mutable Stats     _stats;
     std::function<void()>                                   _onConnected, _onDisconnected, _onRedraw;
