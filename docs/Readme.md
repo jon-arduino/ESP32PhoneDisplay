@@ -652,38 +652,30 @@ void loop() {
 
 ## Examples
 
-### Getting started
-| Example | Transport | Description |
-|---------|-----------|-------------|
-| `BLE_HelloWorld` | BLE | Minimal example — connection handling, session API, callbacks |
-| `BLE_Telemetry` | BLE | Live sensor data — partial redraw pattern for efficiency |
-| `WiFi_HelloWorld` | WiFi | Minimal WiFi display — same pattern as BLE |
+The folders say who each example is for; the Arduino IDE shows them as submenus. Each sketch says the same at the top.
+Start with one transport: it needs the least memory.
 
-### Touch input
-| Example | Transport | Description |
-|---------|-----------|-------------|
-| `BLE_TouchPaint` | BLE | Finger painting — simple connection model |
-| `BLE_TouchPaint2` | BLE | Low-latency painting — touch queue draining + batched flush |
-| `BLE_TouchButtons` | BLE | On-screen buttons — also demonstrates compat vs native performance |
+| Group | For | Example | Transport | What it shows |
+|---|---|---|---|---|
+| **1 Start here** | your first sketch | `BLE_HelloWorld` | BLE | a screen on the phone, and reconnecting |
+| | | `WiFi_HelloWorld` | WiFi | the same over WiFi |
+| **2 Port a sketch** | moving TFT code over with few changes | `Breakout` | BLE | a classic game, logic unchanged |
+| | | `Port_GraphicsTest` | BLE | Adafruit's `graphicstest`; the header lists every change |
+| | | `GFX_Pointer` | BLE | code that needs an `Adafruit_GFX` pointer |
+| **3 Survive reconnects** | apps that repaint themselves | `BLE_TouchPaint3` | BLE | keeps its own model of the screen |
+| | | `WiFi_TouchPaint3` | WiFi | the same over WiFi |
+| **4 Showcase** | seeing what is possible | `Breakout2` | BLE | fixed frame rate, full screen management |
+| | | `Multi_TouchPaint3` | BLE + WiFi | two displays at once |
+| | | `Multi_TftTouchPaint3` | BLE + WiFi + TFT | the same plus a real TFT |
+| | | `WiFi_DemoReel` | WiFi | classic Adafruit_GFX and TFT_eSPI demos |
+| | | `BLE_Telemetry` | BLE | live readings |
+| | | `BLE_TouchButtons` | BLE | touch buttons |
+| | | `BLE_ScreenCapture` | BLE | the phone's screen as a PNG |
+| | | `CustomTransport` | your own | adding a transport |
 
-### Games
-| Example | Transport | Description |
-|---------|-----------|-------------|
-| `Breakout` | BLE | Baseline port — minimal changes from original Adafruit_TFTLCD sketch |
-| `Breakout2` | BLE | Optimised — fixed frame rate, flash state machine, full display management |
+`examples/5_Older` keeps earlier versions (`BLE_TouchPaint`, `BLE_TouchPaint2`, `DualTransport_TouchPaint`, `BLE_protocol_diagnostic`). Test sketches are in `extras/tests`.
 
-### Compat layer and Adafruit_GFX pointers
-| Example | Transport | Description |
-|---------|-----------|-------------|
-| `GFX_Pointer` | BLE | Using libraries that require `Adafruit_GFX*` — three approaches explained |
-
-### Advanced
-| Example | Transport | Description |
-|---------|-----------|-------------|
-| `DualTransport_TouchPaint` | Dual | Auto-switching between BLE and WiFi transports |
-| `BandwidthTest` | Dual | Throughput benchmark — fillRect/s and KB/s |
-| `CustomTransport` | Custom | Implementing `GraphicsTransport` for a new transport |
-| `Serial_test` | — | Protocol smoke test via Serial |
+For a browser as the display, see the examples in [ESP32WebDisplay](https://github.com/jon-arduino/ESP32WebDisplay).
 
 ---
 

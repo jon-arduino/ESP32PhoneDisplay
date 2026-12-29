@@ -83,7 +83,7 @@ def pio_python():
 def examples():
     found = {}
     for repo in (ROOT, WEB):
-        for d in sorted((repo / "examples").glob("*")):
+        for d in sorted((repo / "examples").glob("*/*")) + sorted((repo / "extras" / "tests").glob("*")):
             if list(d.glob("*.ino")):
                 found[d.name] = d
     return found
@@ -548,7 +548,8 @@ def main():
 
     if args.command == "list":
         for name, d in examples().items():
-            say(f"{name:28} {d.parents[1].name}")
+            repo = ROOT if ROOT in d.parents else WEB
+            say(f"{name:28} {d.parent.relative_to(repo).as_posix():30} {repo.name}")
         return 0
     if args.command == "boards":
         for name, b in BOARDS.items():

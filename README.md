@@ -189,7 +189,7 @@ FontStats fontStats() const;           // fonts asked about, kept by the phone, 
 
 Call `setFont()` from `loop()`, not from a transport callback, because it may wait for the
 answer. Apps without fonts get the built-in font, as before. The web page draws and keeps fonts
-too, from ESP32WebDisplay 1.3. See `examples/BLE_TftFontTest`.
+too, from ESP32WebDisplay 1.3. See `extras/tests/BLE_TftFontTest`.
 
 #### Colors
 
@@ -221,7 +221,7 @@ static uint32_t pixelChecksum(const uint16_t *pixels, size_t count);
 
 `readChecksum()` is cheap enough to run after every test page; `readPixels()` returns 2 bytes a
 pixel, so read only the part that differs. Both flush first and wait for the answer. See
-`examples/BLE_SelfTest`, which draws pages into a canvas and on the phone and compares them.
+`extras/tests/BLE_SelfTest`, which draws pages into a canvas and on the phone and compares them.
 
 #### Screen capture to PNG
 
@@ -245,7 +245,7 @@ python3 extras/tools/capture2png.py --port /dev/ttyUSB0    # or read the board d
 
 The script checks that every row arrived and that the checksum matches. A 320x240 screen is
 150 KB of pixels: a few seconds over BLE and about 17 s of Serial at 115200 baud. See
-`examples/BLE_ScreenCapture`; `BLE_SelfTest` uses it to print the area of a failing page twice,
+`examples/4_Showcase/BLE_ScreenCapture`; `BLE_SelfTest` uses it to print the area of a failing page twice,
 as the phone shows it and as expected.
 
 ---
@@ -598,7 +598,7 @@ See `BLE_TouchPaint3` / `WiFi_TouchPaint3`: a dot ring buffer, one `paintAll()` 
 
 **Out of range.** BLE: the app reconnects by itself when the ESP32 advertises again (supervision timeout 2 s). WiFi: the connection is dropped after the ping timeout (9 s) or a stalled send (5 s) and the app reconnects. Either way the sequence above runs again, so a sketch that repaints in `onDisplayAvailable` needs no other code.
 
-**Reference examples.** [`Web_Meter`](https://github.com/jon-arduino/ESP32WebDisplay/blob/main/examples/Web_Meter/Web_Meter.ino) (simple) and [`Web_Breakout`](https://github.com/jon-arduino/ESP32WebDisplay/blob/main/examples/Web_Breakout/Web_Breakout.ino) (a game) show how to structure a sketch so that it can repaint: state in variables, one function that draws the whole screen, and a flag set by the callbacks. They use a browser as the display, but the pattern is the same over BLE and WiFi.
+**Reference examples.** [`Web_Meter`](https://github.com/jon-arduino/ESP32WebDisplay/blob/main/examples/3_Survive_reconnect/Web_Meter/Web_Meter.ino) (simple) and [`Web_Breakout`](https://github.com/jon-arduino/ESP32WebDisplay/blob/main/examples/3_Survive_reconnect/Web_Breakout/Web_Breakout.ino) (a game) show how to structure a sketch so that it can repaint: state in variables, one function that draws the whole screen, and a flag set by the callbacks. They use a browser as the display, but the pattern is the same over BLE and WiFi.
 
 **Testing without walking away.** `transport.dropLink(holdOffMs)` closes the link now and, for `holdOffMs`, keeps the phone from reconnecting (BLE: stops advertising; WiFi: refuses connections). The TouchPaint3 examples call it from Serial (`d` = now, `D` = 6 s, `L` = 20 s) and the PRG button.
 
@@ -687,27 +687,30 @@ void loop() {
 
 ## Examples
 
-| Example | Transport | Description |
-|---------|-----------|-------------|
-| `BLE_HelloWorld` | BLE | Minimal text display |
-| `WiFi_HelloWorld` | WiFi | Minimal WiFi display |
-| `BLE_TouchButtons` | BLE | Touch-driven button UI |
-| `BLE_TouchPaint`, `BLE_TouchPaint2` | BLE | Finger drawing (earlier versions) |
-| `BLE_TouchPaint3` | BLE | Finger drawing that survives a lost connection: keeps its own dot history and repaints on reconnect; test keys to force a drop |
-| `WiFi_TouchPaint3` | WiFi | Same as `BLE_TouchPaint3` over WiFi |
-| `Multi_TouchPaint3` | BLE + WiFi | TouchPaint on two phones at once through `MultiTransport` (input owner, drop test keys) |
-| `Multi_TftTouchPaint3` | BLE + WiFi + TFT | The same plus a real 320x480 TFT with touch (ESP32RemoteTFT hardware) |
-| `DualTransport_TouchPaint` | Dual (deprecated) | TouchPaint with auto transport switching |
-| `BLE_Telemetry` | BLE | Real-time sensor display |
-| `BandwidthTest` | Dual | Measures fillRect/s and KB/s throughput |
-| `Breakout`, `Breakout2` | BLE | Classic Breakout ported from Adafruit_TFTLCD; `Breakout2` runs at a fixed frame rate |
-| `GFX_Pointer` | BLE | Adafruit_GFX pointer / compat-layer demo |
-| `Phone_Bitmaps`, `Phone_Bitmaps_bt` | WiFi / BLE | 1-bit, RGB565 and grayscale bitmaps |
-| `BLE_protocol_diagnostic` | BLE | Protocol smoke test and back-channel counters |
-| `BLE_SelfTest` | BLE | Regression test: draws pages on the phone and into a `GFXcanvas16`, reads the phone's pixels back and prints PASS/FAIL per page |
-| `BLE_TftFontTest` | BLE + TFT | GFXfonts on a TFT and the phone side by side, with font cache counts |
-| `BLE_ScreenCapture` | BLE | Prints the phone's screen, or a rectangle of it, to Serial; `extras/tools/capture2png.py` makes a PNG |
-| `CustomTransport` | Custom | Shows how to implement GraphicsTransport |
+The folders say who each example is for; the Arduino IDE shows them as submenus. Each sketch says the same at the top.
+Start with one transport: it needs the least memory.
+
+| Group | For | Example | Transport | What it shows |
+|---|---|---|---|---|
+| **1 Start here** | your first sketch | `BLE_HelloWorld` | BLE | a screen on the phone, and reconnecting |
+| | | `WiFi_HelloWorld` | WiFi | the same over WiFi |
+| **2 Port a sketch** | moving TFT code over with few changes | `Breakout` | BLE | a classic game, logic unchanged |
+| | | `Port_GraphicsTest` | BLE | Adafruit's `graphicstest`; the header lists every change |
+| | | `GFX_Pointer` | BLE | code that needs an `Adafruit_GFX` pointer |
+| **3 Survive reconnects** | apps that repaint themselves | `BLE_TouchPaint3` | BLE | keeps its own model of the screen |
+| | | `WiFi_TouchPaint3` | WiFi | the same over WiFi |
+| **4 Showcase** | seeing what is possible | `Breakout2` | BLE | fixed frame rate, full screen management |
+| | | `Multi_TouchPaint3` | BLE + WiFi | two displays at once |
+| | | `Multi_TftTouchPaint3` | BLE + WiFi + TFT | the same plus a real TFT |
+| | | `WiFi_DemoReel` | WiFi | classic Adafruit_GFX and TFT_eSPI demos |
+| | | `BLE_Telemetry` | BLE | live readings |
+| | | `BLE_TouchButtons` | BLE | touch buttons |
+| | | `BLE_ScreenCapture` | BLE | the phone's screen as a PNG |
+| | | `CustomTransport` | your own | adding a transport |
+
+`examples/5_Older` keeps earlier versions (`BLE_TouchPaint`, `BLE_TouchPaint2`, `DualTransport_TouchPaint`, `BLE_protocol_diagnostic`). Test sketches are in `extras/tests`.
+
+For a browser as the display, see the examples in [ESP32WebDisplay](https://github.com/jon-arduino/ESP32WebDisplay).
 
 ---
 
