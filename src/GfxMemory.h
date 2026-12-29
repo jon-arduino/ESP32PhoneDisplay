@@ -21,16 +21,14 @@ inline size_t &gfxMemoryLimit()
     return limit;
 }
 
-// True when `copies` blocks of `bytes` can be had now, with the reserve to spare.
-inline bool gfxRoomFor(size_t bytes, int copies = 1)
+// True when a block of `bytes` can be had now, with `reserve` bytes to spare.
+inline bool gfxRoomFor(size_t bytes, size_t reserve = GFX_HEAP_RESERVE)
 {
     if (bytes > gfxMemoryLimit()) return false;
     void *volatile a = malloc(bytes);
-    void *volatile b = copies > 1 ? malloc(bytes) : nullptr;
-    void *volatile spare = malloc(GFX_HEAP_RESERVE);
-    const bool ok = a && spare && (copies < 2 || b);
+    void *volatile spare = malloc(reserve);
+    const bool ok = a && spare;
     free(spare);
-    free(b);
     free(a);
     return ok;
 }

@@ -11,6 +11,7 @@ static int failures = 0;
 
 struct Peer {
     std::vector<uint8_t> got;
+    size_t largest = 0;
     bool open = true, ready = true, failSend = false;
 };
 struct FakeLink : GfxClientLink {
@@ -19,6 +20,7 @@ struct FakeLink : GfxClientLink {
     bool write(uint32_t id, const uint8_t *d, size_t n) override
     {
         if (peer[id].failSend) return false;
+        if (n > peer[id].largest) peer[id].largest = n;
         peer[id].got.insert(peer[id].got.end(), d, d + n);
         return true;
     }
@@ -210,21 +212,39 @@ int main()
     CHECK(s.begin(24576) && s.capacity() == 6144);
     send(s, clear);
     send(s, dot);
+    for (int i = 0; i < 5; i++) send(s, big);
     int asked = 0;
     s.onDisplayAvailable([&](bool on) { asked += on; });
+    gfxMemoryLimit() = 4096;                            // room for a client, not for 5 KB of history
     s.add(1);
     say(s, 1, BC_CMD_DISPLAY_AVAILABLE, {1});
     s.drain();
-    CHECK(!link3.peer[1].got.empty());                  // small history: still painted
-    gfxMemoryLimit() = 100;
-    s.add(2);
+    CHECK(link3.peer[1].got.empty());
+    CHECK(s.add(2));
+    s.remove(2);
+    CHECK(s.add(2));
     say(s, 2, BC_CMD_DISPLAY_AVAILABLE, {1});
     s.drain();
     CHECK(link3.peer[2].got.empty() && asked == 2);
     send(s, dot);
     s.drain();
     CHECK(link3.peer[2].got == dot);
+    gfxMemoryLimit() = 3000;                            // too little for another client
+    CHECK(!s.add(3) && s.count() == 2);
+    gfxMemoryLimit() = 100;                             // too little to send: it waits, nothing is lost
+    link3.peer[2].got.clear();
+    send(s, big);
+    s.drain();
+    CHECK(link3.peer[2].got.empty());
     gfxMemoryLimit() = SIZE_MAX;
+    s.drain();
+    CHECK(link3.peer[2].got == big);
+    s.clear();
+    send(s, clear);
+    for (int i = 0; i < 5; i++) send(s, big);            // a paint and a backlog, in pieces
+    s.add(3);
+    s.drain();
+    CHECK(link3.peer[3].got.size() >= 5 * big.size() && link3.peer[3].largest == GfxClients::CHUNK);
     GfxClients tiny(link3, "[Test]");
     CHECK(tiny.begin(10) && tiny.capacity() == GFX_MAX_FRAME_BYTES);
 
