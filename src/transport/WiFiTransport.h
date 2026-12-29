@@ -4,36 +4,30 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <AsyncTCP.h>
-#include <freertos/semphr.h>
-#include <vector>
 #include <functional>
+#include <mutex>
 
 #include "../GraphicsTransport.h"
 #include "../GraphicsProtocol.h"
 #include "../Protocol.h"
-#include "../BackChannelParser.h"
-#include "../GfxSoloDisplay.h"
+#include "../GfxClients.h"
 #include "Pingpong.h"
 
 // -----------------------------------------------------------------------------
 //  WiFiTransport — WiFi transport for ESP32PhoneDisplay
 //
-//  Architecture:
-//    send()  — accumulates GFX bytes into _txBuf under _writeMutex.
-//              Takes mutex with portMAX_DELAY — suspends properly, IDLE runs.
-//    flush() — drains _txBuf to TCP under _writeMutex.
-//    Background task (core 0, priority 1):
-//              Sleeps 10ms each cycle — IDLE0 always gets CPU time.
-//              Takes _writeMutex with zero timeout (never blocks loop()).
-//              Sends ping when due, auto-flushes when bytes sit idle >100ms.
+//  One iPhone or iPad at a time; a new connection replaces the old one.
 //
-//  _client->write() is only called while _writeMutex is held — serialises
-//  all TCP writes, prevents concurrent access to AsyncTCP internals.
+//  GfxClients does the work it also does for browsers: the outgoing buffer, painting a
+//  display that connects from the history (all drawn since the last fillScreen(), while that
+//  fits), pings, and dropping a phone that has gone silent or stopped reading.  This class
+//  only moves bytes over TCP.  In a MultiTransport it shares one buffer with the others that
+//  can (shareLog), and each command is written once.
 //
-//  Nothing required in loop() — task manages heartbeat and auto-flush.
+//  Nothing required in loop() — a background task sends and keeps the heartbeat.
 // -----------------------------------------------------------------------------
 
-class WiFiTransport : public GraphicsTransport
+class WiFiTransport : public GraphicsTransport, private GfxClientLink
 {
 public:
     WiFiTransport(const char *ssid,
@@ -54,20 +48,24 @@ public:
     // Connect WiFi, start mDNS + TCP server, spawn background task.
     void begin();
 
+    // Size of the buffer between the sketch and the phone, at least 4 KB.  Default: 8 KB, or
+    // 16 KB on a board with PSRAM.  Call before begin().  In a MultiTransport the first
+    // transport to begin() sets the size of the shared one.
+    void setBufferSize(size_t bytes) { _bufferSize = bytes; }
+
     // ── GraphicsTransport interface ───────────────────────────────────────────
     bool canSend() const override;
     void send(const uint8_t *data, uint16_t len) override;
     void flush() override;
     void reset() override;
+    bool keepsHistory() const override { return true; }   // records with no phone, to paint the next
+    bool shareLog(const std::shared_ptr<GfxLog> &log) override { return _clients.share(log); }
 
-    void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override
-    {
-        _bc.onTouch(cb);
-    }
+    void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _clients.onTouch(cb); }
 
     // Back-channel parser diagnostics
-    BackChannelParser::Stats bcStats() const { return _bc.getStats(); }
-    void resetBcStats()                      { _bc.resetStats(); }
+    BackChannelParser::Stats bcStats() const { return _clients.parserStats(0); }   // the one place used
+    void resetBcStats()                      { _clients.resetParserStats(); }
 
     // ── Status ────────────────────────────────────────────────────────────────
     bool isConnected() const;
@@ -82,8 +80,10 @@ public:
     void     resetRttStats()  { _ping.resetStats();      }
 
     // ── Configuration ─────────────────────────────────────────────────────────
+    // How often to ping, and how long without a byte from the phone before it is dropped.
     void setHeartbeat(uint32_t pingIntervalMs, uint32_t pongTimeoutMs)
     {
+        _clients.setHeartbeat(pingIntervalMs, pongTimeoutMs);
         _ping.setInterval(pingIntervalMs);
         _ping.setTimeout(pongTimeoutMs);
     }
@@ -114,23 +114,19 @@ public:
     void setDeviceName(const char* name) { _deviceName = name; }
 
     // ── Callbacks ─────────────────────────────────────────────────────────────
-    void onConnected   (std::function<void()> cb) override { _onConnected    = cb; }
-    void onDisconnected(std::function<void()> cb) override { _onDisconnected = cb; }
-    uint32_t linkEpoch() const override { return _linkEpoch; }   // +1 per connection
+    void onConnected   (std::function<void()> cb) override { _clients.onConnected(cb); }
+    void onDisconnected(std::function<void()> cb) override { _clients.onDisconnected(cb); }
+    uint32_t linkEpoch() const override { return _clients.linkEpoch(); }   // +1 per connection
     void onFirstPong   (std::function<void()> cb)         { _ping.onFirstPong(cb); }
     void onRtt         (std::function<void(uint32_t)> cb) { _ping.onRtt(cb); }
-    void onKey          (std::function<void(uint8_t)> cb) override { _bc.onKey(cb); }
-    void onRedrawRequest(std::function<void()> cb) override { _bc.onRedrawRequest(cb); }
-    void onDisplayAvailable(std::function<void(bool)> cb) override { _solo.onAvailable = cb; }
-    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _solo.onVersion = cb; }
-    uint8_t displays(GfxDisplayInfo *list, uint8_t max) override { return _solo.list(list, max, canSend()); }
-    void onPixelReply(PixelReplyFn cb) override {
-        _bc.onPixelReply([cb](uint8_t cmd, const uint8_t *p, size_t n) { if (cb) cb(0, cmd, p, n); });
-    }
-
-    void onFontReply(FontReplyFn cb) override {
-        _bc.onFontReply([cb](const uint8_t *p, size_t n) { if (cb) cb(0, p, n); });
-    }
+    void onKey          (std::function<void(uint8_t)> cb) override { _clients.onKey(cb); }
+    void onRedrawRequest(std::function<void()> cb) override { _clients.onRedrawRequest(cb); }
+    void onDisplayAvailable(std::function<void(bool)> cb) override { _clients.onDisplayAvailable(cb); }
+    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) override { _clients.onVersion(cb); }
+    uint8_t displays(GfxDisplayInfo *list, uint8_t max) override { return _clients.displays(list, max, GfxDisplayType::WiFi); }
+    void setReader(uint32_t id) override { _clients.setReader(id); }
+    void onPixelReply(PixelReplyFn cb) override { _clients.onPixelReply(cb); }
+    void onFontReply(FontReplyFn cb) override { _clients.onFontReply(cb); }
     uint32_t replySources() const override { return canSend() ? 1u : 0u; }   // one phone, source 0
 
     // ── SoftAP switch ─────────────────────────────────────────────────────────
@@ -147,10 +143,10 @@ public:
     //                  TIME_WAIT, which would leave the ESP deaf until reboot.)
     void dropLink(uint32_t holdOffMs = 0);
 
-    // MultiTransport hooks: free room in the TX buffer (never blocks for long),
+    // MultiTransport hooks: free room in the TX buffer (never blocks),
     // and closing the current client so the phone reconnects.
     size_t txSpace() const override;
-    void   disconnectClient() override { dropClient("disconnectClient"); }
+    void   disconnectClient() override { _clients.closeSlowest("disconnectClient"); }
 
 private:
     // ── Credentials ───────────────────────────────────────────────────────────
@@ -182,40 +178,30 @@ private:
     // ── TCP ───────────────────────────────────────────────────────────────────
     volatile bool     _holdOff        = false;   // dropLink(): refuse connections until...
     volatile uint32_t _holdOffUntilMs = 0;       // ...this millis() deadline
-    volatile uint32_t _linkEpoch      = 0;       // linkEpoch(): bumped on every client connect
-
     AsyncServer *_server = nullptr;
-    AsyncClient *_client = nullptr;
+    AsyncClient *volatile _client = nullptr;
+    uint32_t     _clientId = 0;                  // what _clients knows the current one as
+    // Held while the socket is used, and before it is deleted.  Recursive: close() may call
+    // the disconnect handler at once, on the same task.
+    std::recursive_mutex _io;
 
-    // ── TX buffer ─────────────────────────────────────────────────────────────
-    // Accumulates GFX bytes between flush() calls.
-    // Protected by _writeMutex — send() and flush() both hold it.
-    // Task holds zero-timeout take — never blocks loop().
-    static constexpr size_t TX_BUF_RESERVE = 4096;
-    static_assert(TX_BUF_RESERVE >= GFX_MAX_FRAME_BYTES, "a maximum-size frame must fit the WiFi buffer");
+    static constexpr size_t SMALL_TX = 8192;     // default buffer size without PSRAM
+    static constexpr size_t MAX_TX   = 16384;    // ...and with it
+    size_t     _bufferSize = 0;                  // 0 = the default for the board
+    GfxClients _clients{*this, "[WiFi]"};
 
-    std::vector<uint8_t> _txBuf;
-
-    volatile size_t      _flushSent = 0;   // bytes of _txBuf already pushed to TCP by the flush in progress
-    uint32_t             _lastSendMs  = 0;  // last send() call time
-    uint32_t             _lastFlushMs = 0;  // last flush time (auto-flush reference)
-    SemaphoreHandle_t    _writeMutex = nullptr;
+    // GfxClientLink
+    bool ready(uint32_t id) override;
+    bool write(uint32_t id, const uint8_t *data, size_t len) override;
+    void close(uint32_t id) override;
 
     // ── Ping/pong ─────────────────────────────────────────────────────────────
     PingPong _ping;
-
-    // ── Callbacks ─────────────────────────────────────────────────────────────
-    std::function<void()> _onConnected;
-    std::function<void()> _onDisconnected;
-    BackChannelParser     _bc;
-    GfxSoloDisplay _solo;
 
     // ── Background task ───────────────────────────────────────────────────────
     TaskHandle_t _taskHandle = nullptr;
     static void  taskFunc(void *arg);
     void         runTask();
-    void         flushLocked();    // caller must hold _writeMutex
-    void         sendPingLocked(); // caller must hold _writeMutex
     void         spawnTask();
 
     // ── Private helpers ───────────────────────────────────────────────────────
@@ -223,5 +209,5 @@ private:
     void startTCPServer();
     void startSoftAP();
     void onClientConnected(AsyncClient *client);
-    void dropClient(const char *reason);
+    void gone(AsyncClient *client);              // the current connection ended
 };

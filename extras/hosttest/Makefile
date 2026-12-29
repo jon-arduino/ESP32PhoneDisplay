@@ -14,6 +14,8 @@
 #
 # multi_share_test: MultiTransport with transports that share its buffer.
 #
+# wifi_test: WiFiTransport against a fake socket (stubs/net), alone and sharing the buffer.
+#
 # readback_test: readChecksum(), readPixels(), captureScreen() and captureCanvas() against a fake
 # phone; then extras/tools/capture2png.py turns the captures into PNGs and check_png.py checks
 # every pixel of them.
@@ -62,18 +64,24 @@ $(BUILD)/multi_share_test: multi_share_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.c
 	mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -DARDUINO=100 -Istubs -I$(LIB) -o $@ multi_share_test.cpp $(LIB)/BackChannelParser.cpp -lpthread
 
+$(BUILD)/wifi_test: wifi_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp $(LIB)/transport/*) stubs/Arduino.h $(wildcard stubs/net/*.h)
+	mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -DARDUINO=100 -Istubs -Istubs/net -I$(LIB) -o $@ wifi_test.cpp $(LIB)/transport/WiFiTransport.cpp $(LIB)/BackChannelParser.cpp -lpthread
+
 # Arduino-ESP32 2.x compiles as gnu++11, stricter than the tests' C++17: check the sources that way.
-# (The BLE and WiFi transports need the ESP32 libraries and are not covered.)
+# (The BLE transport needs the ESP32 libraries and is not covered; WiFi is checked against stubs/net.)
 old-standard: $(ADAFRUIT_GFX)/src/Adafruit_GFX.h
 	$(CXX) -std=gnu++11 -fsyntax-only -Wall -Wno-unused-function -Wno-unused-variable $(INCLUDES) $(LIB)/*.cpp
+	$(CXX) -std=gnu++11 -fsyntax-only -Wall -Istubs/net $(INCLUDES) $(LIB)/transport/WiFiTransport.cpp
 	for h in $(LIB)/*.h $(LIB)/transport/MultiTransport.h; do \
 	    echo "#include \"$$h\"" | $(CXX) -std=gnu++11 -fsyntax-only -x c++ -I. $(INCLUDES) - || exit 1; done
 
-test: old-standard $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test $(BUILD)/clients_test $(BUILD)/multi_input_test $(BUILD)/multi_share_test
+test: old-standard $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test $(BUILD)/clients_test $(BUILD)/multi_input_test $(BUILD)/multi_share_test $(BUILD)/wifi_test
 	./$(BUILD)/shared_buffer_test
 	./$(BUILD)/clients_test
 	./$(BUILD)/multi_input_test
 	./$(BUILD)/multi_share_test
+	./$(BUILD)/wifi_test
 	./$(BUILD)/font_cache_test
 	./$(BUILD)/readback_test
 	rm -rf $(BUILD)/png

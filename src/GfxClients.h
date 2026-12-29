@@ -136,21 +136,24 @@ public:
         return true;
     }
 
+    // For a transport with one place, where a newcomer takes it: the same as add(), but old goes
+    // without the sketch hearing of it, so it sees one new connection.
+    bool replace(uint32_t old, uint32_t id, const char *address = "")
+    {
+        const int i = find(old);
+        if (i >= 0) forget(i);
+        const bool added = add(id, address);
+        if (!added && i >= 0 && !_count && _onDisconnected) _onDisconnected();
+        return added;
+    }
+
     // Returns false if id is not a client (e.g. one that was refused).
     bool remove(uint32_t id)
     {
         const int i = find(id);
         if (i < 0) return false;
         const bool wasVisible = _c[i].visible;
-        const GfxInputOwner::Result r = _input.release(i);
-        {
-            std::lock_guard<std::mutex> g(_log->mutex);
-            unread(i);
-            _c[i].used = false;
-            _c[i].visible = false;
-            _count = _count - 1;
-        }
-        lift(r);                                                        // its finger
+        forget(i);
         if (wasVisible && !shownByOthers(i) && _count && _onAvailable) _onAvailable(false);
         if (!_count && _onDisconnected) _onDisconnected();
         return true;
@@ -231,14 +234,14 @@ public:
         for (int i = 0; i < MAX; i++) {                              // vanished without a close
             Client &c = _c[i];
             const uint32_t last = c.lastInMs;                        // read first: it may move while we look
-            if (c.used && millis() - last > DEAD_MS) {
+            if (c.used && millis() - last > _deadMs) {
                 Serial.printf("%s nothing heard from a client for %u ms (%u bytes from it since it joined)\n",
                               _tag, (unsigned)(millis() - last), (unsigned)c.heard);
                 c.lastInMs = millis();                               // give the close time to complete
                 drop(i, "no data");
             }
         }
-        if (_count && millis() - _lastPingMs >= PING_MS) {
+        if (_count && millis() - _lastPingMs >= _pingMs) {
             ping();
             _lastPingMs = millis();
         }
@@ -276,6 +279,13 @@ public:
     void onRedrawRequest(std::function<void()> cb)         { _onRedraw = cb; }
     void onDisplayAvailable(std::function<void(bool)> cb)  { _onAvailable = cb; }
     void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) { _onVersion = cb; }
+    // ── Heartbeat ─────────────────────────────────────────────────────────────
+    void setHeartbeat(uint32_t pingMs, uint32_t deadMs)    { _pingMs = pingMs; _deadMs = deadMs; }
+    void onPingSent(std::function<void()> cb)              { _onPingSent = cb; }   // to time the answer
+    void onPong(std::function<void()> cb)                  { _onPong = cb; }
+    // What came in through one place (0 .. MAX-1); it adds up over the clients that had it.
+    BackChannelParser::Stats parserStats(int place) const  { return _c[place].parser.getStats(); }
+    void resetParserStats()                                { for (Client &c : _c) c.parser.resetStats(); }
     // ── Displays and readback ─────────────────────────────────────────────────
     uint8_t displays(GfxDisplayInfo *list, uint8_t max, GfxDisplayType type)
     {
@@ -353,6 +363,7 @@ private:
                 lift(r);
                 if (_onKey) _onKey(k);
             });
+            p.onPong([this]() { if (_onPong) _onPong(); });
             p.onDisplayAvailable([this, i](bool on) { availability(i, on); });
             p.onRedrawRequest([this, i]() {                 // back in front; the others never lost it
                 if (!shownByOthers(i) && !_log->shownElsewhere(*this) && _onRedraw) _onRedraw();
@@ -423,7 +434,9 @@ private:
     // Frames meant for one client, sent between the others.  Caller holds _sending.
     void sendPing(Client &c)
     {
+        const bool ping = c.pingDue;
         sendOwn(c, c.pingDue, GFX_CMD_PING);
+        if (ping && !c.pingDue && _onPingSent) _onPingSent();
         sendOwn(c, c.askDue, GFX_CMD_VERSION_QUERY);
     }
     void sendOwn(Client &c, bool &due, uint8_t cmd)
@@ -432,6 +445,20 @@ private:
         if (!c.used || !due || !betweenFrames(c) || !gfxRoomFor(sizeof(frame), SEND_RESERVE) || !_link.ready(c.id)) return;
         _link.write(c.id, frame, sizeof(frame));
         due = false;
+    }
+
+    // Give up a client's place and whatever it held.
+    void forget(int i)
+    {
+        const GfxInputOwner::Result r = _input.release(i);
+        {
+            std::lock_guard<std::mutex> g(_log->mutex);
+            unread(i);
+            _c[i].used = false;
+            _c[i].visible = false;
+            _count = _count - 1;
+        }
+        lift(r);                                                        // its finger
     }
 
     int find(uint32_t id) const
@@ -613,7 +640,8 @@ private:
     volatile uint32_t _linkEpoch = 0;
     volatile uint32_t _reader = 0;         // id of the client that answers readback
     volatile uint32_t _target = 0;         // the one asked for, 0 = pick
-    uint32_t          _lastPingMs = 0;
+    uint32_t          _lastPingMs = 0, _pingMs = PING_MS, _deadMs = DEAD_MS;
+    std::function<void()>                                   _onPingSent, _onPong;
     GfxInputOwner     _input;
     mutable Stats     _stats;
     std::function<void()>                                   _onConnected, _onDisconnected, _onRedraw;
