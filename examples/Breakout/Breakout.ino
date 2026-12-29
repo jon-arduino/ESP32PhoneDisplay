@@ -125,6 +125,8 @@ uint8_t         pointsForRow[]  = {7,7,5,5,3,3,1,1};
 // ── Volatile flags — set on NimBLE task (core 0), read on loop task (core 1) ─
 static volatile bool _drawPending = false;
 static volatile bool _autoPlay    = false;
+// The ball and paddle are drawn only when they move a pixel, or when something drew over them
+static bool _ballDirty = true, _paddleDirty = true;
 static volatile int  _autoPlayMsg = 0;   // 1=ON, 2=OFF — printed from loop()
 
 // ── setup() ──────────────────────────────────────────────────────────────────
@@ -203,10 +205,21 @@ void loop()
                   state.ballx >> game->exponent,
                   state.bally >> game->exponent);
 
-    drawBall(state.ballx >> game->exponent, state.bally >> game->exponent,
-             state.ballxold >> game->exponent, state.ballyold >> game->exponent,
-             game->ballsize);
-    drawPlayer(game, &state);
+    const int x    = state.ballx >> game->exponent,    y    = state.bally >> game->exponent;
+    const int xold = state.ballxold >> game->exponent, yold = state.ballyold >> game->exponent;
+    bool drew = false;
+    if (x != xold || y != yold || _ballDirty) {
+        drawBall(x, y, xold, yold, game->ballsize);
+        _ballDirty = false;
+        drew = true;
+        if (max(y, yold) + game->ballsize > state.bottom) _paddleDirty = true;    // may have cut into it
+    }
+    if (state.playerx != state.playerxold || _paddleDirty) {
+        if (state.playerx != state.playerxold && y + game->ballsize > state.bottom) _ballDirty = true;
+        drawPlayer(game, &state);
+        _paddleDirty = false;
+        drew = true;
+    }
     state.playerxold = state.playerx;
     state.ballxold   = state.ballx;
     state.ballyold   = state.bally;
@@ -225,7 +238,7 @@ void loop()
     }
 
     delay(5);
-    display.flush();
+    if (drew) display.flush();
 }
 
 // ── Game functions ────────────────────────────────────────────────────────────
@@ -245,6 +258,7 @@ void newGame(game_type* g, game_state_type* s)
     updateScore(s->score);
     setupWall(game, s);
     display.flush();
+    _ballDirty = _paddleDirty = true;
 }
 
 void setupStateSizes(game_type* g, game_state_type* s)
@@ -303,6 +317,7 @@ boolean noBricks(game_type* g, game_state_type* s)
 void drawPlayer(game_type* g, game_state_type* s)
 {
     display.fillRect(s->playerx, s->bottom, g->playerwidth, g->playerheight, YELLOW);
+    if (s->playerx == s->playerxold) return;          // nothing to erase
     if (s->playerx < s->playerxold)
         display.fillRect(s->playerx + g->playerwidth, s->bottom,
                          abs(s->playerx - s->playerxold), g->playerheight, backgroundColor);
@@ -313,21 +328,21 @@ void drawPlayer(game_type* g, game_state_type* s)
 
 void drawBall(int x, int y, int xold, int yold, int ballsize)
 {
-    if      (xold<=x && yold<=y) { display.fillRect(xold,yold,ballsize,y-yold,BLACK); display.fillRect(xold,yold,x-xold,ballsize,BLACK); }
-    else if (xold>=x && yold>=y) { display.fillRect(x+ballsize,yold,xold-x,ballsize,BLACK); display.fillRect(xold,y+ballsize,ballsize,yold-y,BLACK); }
-    else if (xold<=x && yold>=y) { display.fillRect(xold,yold,x-xold,ballsize,BLACK); display.fillRect(xold,y+ballsize,ballsize,yold-y,BLACK); }
-    else                         { display.fillRect(xold,yold,ballsize,y-yold,BLACK); display.fillRect(x+ballsize,yold,xold-x,ballsize,BLACK); }
+    // Erase the strips the ball has left (none if it has not moved that way), then draw it
+    if (y > yold)      display.fillRect(xold, yold, ballsize, y - yold, BLACK);
+    else if (y < yold) display.fillRect(xold, y + ballsize, ballsize, yold - y, BLACK);
+    if (x > xold)      display.fillRect(xold, yold, x - xold, ballsize, BLACK);
+    else if (x < xold) display.fillRect(x + ballsize, yold, xold - x, ballsize, BLACK);
     display.fillRect(x, y, ballsize, ballsize, YELLOW);
 }
 
 void hitBrick(game_state_type* s, int xBrick, int yRow)
 {
     s->score += pointsForRow[yRow];
-    drawBrick(s, xBrick, yRow, WHITE);
-    drawBrick(s, xBrick, yRow, BLUE);
     drawBrick(s, xBrick, yRow, backgroundColor);
     unsetBrick(s->wallState, xBrick, yRow);
     updateScore(s->score);
+    _ballDirty = true;
 }
 
 void touchToStart()
