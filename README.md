@@ -252,8 +252,9 @@ as the phone shows it and as expected.
 
 **Other printing during a capture.** The capture waits for room in the Serial buffer and leaves
 half of it free, but a print that doesn't wait can still push bytes out, on the S3's USB serial in
-particular. `capture2png.py` reports every row it loses. A bigger buffer helps: call
-`Serial.setTxBufferSize(512)` before `Serial.begin()`.
+particular. `capture2png.py` reports every row it loses; capture again, with less printing if you can. Leave the
+S3's Serial buffer at its default size: a bigger one lost more rows in testing. The loss was not seen
+on a board with a USB-serial chip (ESP32 DevKit), where a capture takes much longer.
 
 **Several displays.** `displays()` lists what is connected, longest connected first, and
 `setReadSource()` chooses which one the three calls above read. Without a choice it is the longest
