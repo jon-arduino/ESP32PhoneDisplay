@@ -1104,12 +1104,13 @@ bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, i
 //  Screen capture (text that extras/tools/capture2png.py turns into a PNG)
 // ─────────────────────────────────────────────────────────────────────────────
 //
-//   GFXCAP BEGIN 1 <label> <x> <y> <w> <h>
-//   GFXCAP R <row> <base64 of the row's RGB565 pixels, little-endian>     (h lines, row 0 first)
+//   GFXCAP BEGIN 2 <label> <x> <y> <w> <h>
+//   GFXCAP P <row> <pixel> <base64 of RGB565 pixels from there, little-endian>    (row 0 first)
 //   GFXCAP END <crc32, 8 hex digits> OK|CHANGED|FAILED
 //
-// The CRC is pixelChecksum() of the pixels printed.  Rows are numbered so the converter notices a
-// line that went missing on the Serial link.
+// The CRC is pixelChecksum() of the pixels printed.  A row is several short lines, so that each
+// fits the Serial transmit buffer (256 bytes on the S3's USB, 128 on a UART): a line is written
+// whole, once there is room for it.  Lines say where they go, so the converter notices a loss.
 
 static constexpr uint32_t CAP_BAND_BYTES = 4096;      // most RAM a capture uses for pixels
 
@@ -1125,33 +1126,58 @@ static void capLabel(char *dst, size_t n, const char *label)
     dst[i] = 0;
 }
 
-// Room for one row of w pixels as text.
-static size_t capRowSize(int16_t w) { return 24 + (((size_t)w * 2 + 2) / 3) * 4; }
+static constexpr int16_t CAP_PIECE  = 30;     // pixels on a line: at most about 100 characters
+static constexpr size_t  CAP_LINE   = 128;
+static constexpr uint32_t CAP_ROOM_MS = 200;  // longest wait for room before writing anyway
 
-// Prints one row as "GFXCAP R <row> <base64>\n" and adds its pixels to crc.  The row is built in
-// line (capRowSize(w) bytes) and written in one call: Serial keeps a call together, so what other
-// tasks print lands between rows, not inside one.
-static void capRow(Print &out, int32_t row, const uint16_t *px, int16_t w, uint32_t &crc, char *line)
+// Writes one line in one call, waiting first until the port says it has room for all of it.
+// A Print that never says (availableForWrite() 0) is simply written to.
+struct CapOut {
+    Print  &out;
+    bool    paced    = false;
+    uint8_t timeouts = 0;                     // in a row; after 3 (nobody is reading) stop waiting
+
+    void line(const char *s, size_t n)
+    {
+        if (timeouts < 3) {
+            int room = out.availableForWrite();
+            if (room > 0) paced = true;
+            if (paced) {
+                const uint32_t t0 = millis();
+                while (room < (int)n && millis() - t0 < CAP_ROOM_MS) { delay(1); room = out.availableForWrite(); }
+                timeouts = room < (int)n ? timeouts + 1 : 0;
+            }
+        }
+        out.write((const uint8_t *)s, n);     // one call: other tasks' prints land between lines
+    }
+};
+
+// Prints one row as "GFXCAP P <row> <pixel> <base64>" lines and adds its pixels to crc.
+static void capRow(CapOut &to, int32_t row, const uint16_t *px, int16_t w, uint32_t &crc)
 {
     static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    size_t n = (size_t)snprintf(line, 24, "GFXCAP R %ld ", (long)row);
+    char line[CAP_LINE];
+    for (int16_t x = 0; x < w; x += CAP_PIECE) {
+        const uint16_t *p = px + x;
+        const int16_t count = (int16_t)std::min<int32_t>(CAP_PIECE, w - x);
+        size_t n = (size_t)snprintf(line, sizeof line, "GFXCAP P %ld %d ", (long)row, (int)x);
 
-    // Base64 of the row's bytes, 3 bytes -> 4 characters.
-    const uint32_t bytes = (uint32_t)w * 2;
-    auto byteAt = [&](uint32_t i) -> uint8_t { uint16_t v = px[i >> 1]; return (i & 1) ? (uint8_t)(v >> 8) : (uint8_t)(v & 0xFF); };
-    for (uint32_t i = 0; i < bytes; i += 3) {
-        uint32_t b0 = byteAt(i);
-        uint32_t b1 = (i + 1 < bytes) ? byteAt(i + 1) : 0;
-        uint32_t b2 = (i + 2 < bytes) ? byteAt(i + 2) : 0;
-        uint32_t v  = (b0 << 16) | (b1 << 8) | b2;
-        line[n++] = B64[(v >> 18) & 63];
-        line[n++] = B64[(v >> 12) & 63];
-        line[n++] = (i + 1 < bytes) ? B64[(v >> 6) & 63] : '=';
-        line[n++] = (i + 2 < bytes) ? B64[v & 63] : '=';
+        // Base64 of the pixels' bytes, 3 bytes -> 4 characters.
+        const uint32_t bytes = (uint32_t)count * 2;
+        auto byteAt = [&](uint32_t i) -> uint8_t { uint16_t v = p[i >> 1]; return (i & 1) ? (uint8_t)(v >> 8) : (uint8_t)(v & 0xFF); };
+        for (uint32_t i = 0; i < bytes; i += 3) {
+            uint32_t b0 = byteAt(i);
+            uint32_t b1 = (i + 1 < bytes) ? byteAt(i + 1) : 0;
+            uint32_t b2 = (i + 2 < bytes) ? byteAt(i + 2) : 0;
+            uint32_t v  = (b0 << 16) | (b1 << 8) | b2;
+            line[n++] = B64[(v >> 18) & 63];
+            line[n++] = B64[(v >> 12) & 63];
+            line[n++] = (i + 1 < bytes) ? B64[(v >> 6) & 63] : '=';
+            line[n++] = (i + 2 < bytes) ? B64[v & 63] : '=';
+        }
+        line[n++] = '\n';
+        to.line(line, n);
     }
-    line[n++] = '\n';
-    out.write((const uint8_t *)line, n);
-
     for (int16_t i = 0; i < w; i++) { crcAdd(crc, px[i] & 0xFF); crcAdd(crc, px[i] >> 8); }
 }
 
@@ -1163,22 +1189,23 @@ static bool capWrite(Print &out, const char *label, int16_t x, int16_t y, int16_
 {
     char name[33];
     capLabel(name, sizeof name, label);
-    out.printf("GFXCAP BEGIN 1 %s %d %d %d %d\n", name, (int)x, (int)y, (int)w, (int)h);
+    CapOut to{out};
+    char text[CAP_LINE];
+    to.line(text, (size_t)snprintf(text, sizeof text, "GFXCAP BEGIN 2 %s %d %d %d %d\n", name, (int)x, (int)y, (int)w, (int)h));
 
     int16_t band = (int16_t)std::max<int32_t>(1, std::min<int32_t>(h, (int32_t)(CAP_BAND_BYTES / 2 / (uint32_t)w)));
     uint16_t *buf = (uint16_t *)malloc((size_t)w * band * 2);
-    char     *line = (char *)malloc(capRowSize(w));
     uint32_t crc  = 0xFFFFFFFFu;
-    bool     ok   = buf != nullptr && line != nullptr;
+    bool     ok   = buf != nullptr;
     for (int16_t r = 0; ok && r < h; r += band) {
         int16_t rows = (int16_t)std::min<int32_t>(band, h - r);
         if (!fetch(y + r, rows, buf)) { ok = false; break; }
-        for (int16_t k = 0; k < rows; k++) capRow(out, r + k, buf + (size_t)k * w, w, crc, line);
+        for (int16_t k = 0; k < rows; k++) capRow(to, r + k, buf + (size_t)k * w, w, crc);
     }
     free(buf);
-    free(line);
     crc = ~crc;
-    out.printf("GFXCAP END %08lX %s\n", (unsigned long)crc, ok ? check(crc) : "FAILED");
+    const char *state = ok ? check(crc) : "FAILED";
+    to.line(text, (size_t)snprintf(text, sizeof text, "GFXCAP END %08lX %s\n", (unsigned long)crc, state));
     return ok;
 }
 

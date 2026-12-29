@@ -11,6 +11,7 @@ static int failures = 0;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); failures++; } } while (0)
 
 struct Peer {
+    int queries = 0;
     std::vector<uint8_t> got;
     size_t largest = 0;
     bool open = true, ready = true, failSend = false;
@@ -22,6 +23,8 @@ struct FakeLink : GfxClientLink {
     {
         if (peer[id].failSend) return false;
         if (n > peer[id].largest) peer[id].largest = n;
+        // The version query is each client's own, not part of the picture: counted apart.
+        if (n == 4 && d[0] == 0xA5 && d[1] == 1 && !d[2] && d[3] == GFX_CMD_VERSION_QUERY) { peer[id].queries++; return true; }
         peer[id].got.insert(peer[id].got.end(), d, d + n);
         return true;
     }
@@ -79,6 +82,27 @@ static void pingBetweenFrames()
     CHECK(at != link.got.end() && (at - link.got.begin()) % f.size() == 0);
     if (at != link.got.end()) link.got.erase(at, at + 4);
     CHECK(link.got == sent);
+}
+
+// Every client is asked what it supports when it first shows the picture, and only that one.
+static void eachIsAsked()
+{
+    FakeLink link;
+    GfxClients t(link, "[Test]");
+    CHECK(t.begin(16384) && t.add(1) && t.add(2));
+    t.drain();
+    CHECK(!link.peer[1].queries && !link.peer[2].queries);
+    say(t, 1, BC_CMD_DISPLAY_AVAILABLE, {1});
+    t.drain();
+    CHECK(link.peer[1].queries == 1 && !link.peer[2].queries);
+    say(t, 2, BC_CMD_DISPLAY_AVAILABLE, {1});
+    say(t, 1, BC_CMD_DISPLAY_AVAILABLE, {0});
+    say(t, 1, BC_CMD_DISPLAY_AVAILABLE, {1});          // back in front: it is known already
+    t.drain();
+    CHECK(link.peer[1].queries == 1 && link.peer[2].queries == 1);
+    say(t, 2, BC_CMD_VERSION, {1, 0, 0, 0, 0x3F, 0x03, 0, 0});
+    GfxDisplayInfo d[4];
+    CHECK(t.displays(d, 4, GfxDisplayType::Web) == 2 && d[1].caps == 0x33F && d[0].caps == GFX_CAPS_UNKNOWN);
 }
 
 // Readback: one client answers, the longest connected of those showing.
@@ -359,6 +383,7 @@ int main()
 
     pingBetweenFrames();
     oneAnswersReadback();
+    eachIsAsked();
     requestGoesToOne();
     printf("%s clients\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;

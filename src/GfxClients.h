@@ -88,6 +88,7 @@ public:
         c.parser.reset();
         c.head = 0;
         c.pingDue = false;
+        c.askDue = false;
         c.serial = gfxNewDisplayId();
         c.heard = 0;
         c.reqLen = 0;
@@ -349,6 +350,7 @@ private:
         uint8_t  head = 0, headLo = 0;        // bytes of a frame header gone, and its low length byte
         uint16_t left = 0;                    // bytes of the frame still to go
         bool     pingDue = false;             // send one at the next frame boundary
+        bool     askDue = false;              // the same for a version query
     };
 
     void wire()
@@ -405,8 +407,8 @@ private:
             }
             if (n > c.reqAfter) n = c.reqAfter;
         }
-        // A ping is waiting: stop at the end of this frame.
-        if (c.pingDue) { const size_t to = c.head < 3 ? 3 - c.head : c.left; if (n > to) n = to; }
+        // A ping or query is waiting: stop at the end of this frame.
+        if (c.pingDue || c.askDue) { const size_t to = c.head < 3 ? 3 - c.head : c.left; if (n > to) n = to; }
         if (!n || !gfxRoomFor(n, SEND_RESERVE)) return 0;
         if (c.reqLen) c.reqAfter -= n;
         if (!joining) return _tx.read(c.reader, _out, n);
@@ -434,13 +436,18 @@ private:
         }
     }
 
-    // Caller holds _sending.
+    // Frames meant for one client, sent between the others.  Caller holds _sending.
     void sendPing(Client &c)
     {
-        static const uint8_t frame[] = {0xA5, 0x01, 0x00, GFX_CMD_PING};
-        if (!c.used || !c.pingDue || !betweenFrames(c) || !gfxRoomFor(sizeof(frame), SEND_RESERVE) || !_link.ready(c.id)) return;
+        sendOwn(c, c.pingDue, GFX_CMD_PING);
+        sendOwn(c, c.askDue, GFX_CMD_VERSION_QUERY);
+    }
+    void sendOwn(Client &c, bool &due, uint8_t cmd)
+    {
+        const uint8_t frame[] = {0xA5, 0x01, 0x00, cmd};
+        if (!c.used || !due || !betweenFrames(c) || !gfxRoomFor(sizeof(frame), SEND_RESERVE) || !_link.ready(c.id)) return;
         _link.write(c.id, frame, sizeof(frame));
-        c.pingDue = false;
+        due = false;
     }
 
     int find(uint32_t id) const
@@ -468,6 +475,7 @@ private:
         const bool others = shownByOthers(i);
         const bool unpainted = on && c.joining && !c.painted;
         c.visible = on;
+        if (on && c.joining) c.askDue = true;      // what this one supports: each is asked itself
         if (on) c.joining = false;
         if (!others && _onAvailable) _onAvailable(on);
         if (unpainted && (others || (_count > 1 && !_onAvailable))) repaintAll();
