@@ -1126,8 +1126,21 @@ bool ESP32PhoneDisplay::captureScreen(Print &out, const char *label, int16_t x, 
         return false;
     }
     uint32_t t0 = millis();
+    int16_t  from = -1;                                 // source, and which display behind it
+    uint32_t reader = 0;
     bool ok = capWrite(out, label, x, y, w, h,
-        [&](int16_t yy, int16_t rows, uint16_t *buf) { return readPixels(x, yy, w, rows, buf, timeoutMs); },
+        [&](int16_t yy, int16_t rows, uint16_t *buf) {
+            if (!readPixels(x, yy, w, rows, buf, timeoutMs)) return false;
+            int16_t s;
+            { std::lock_guard<std::mutex> g(_rdLock); s = _rd.source; }
+            const uint32_t id = _transport.readerId((uint8_t)s);
+            if (from < 0) { from = s; reader = id; }
+            else if (s == from && id != reader) {
+                Serial.println("[GFX] captureScreen: the display being read disconnected or was hidden");
+                return false;
+            }
+            return true;
+        },
         [&](uint32_t crc) -> const char * {
             uint32_t now = 0;
             if (!readChecksum(x, y, w, h, &now, timeoutMs)) return "OK";   // could not check: keep what arrived

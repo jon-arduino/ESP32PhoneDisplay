@@ -95,6 +95,11 @@ public:
     using PixelReplyFn = std::function<void(uint8_t source, uint8_t cmd, const uint8_t *payload, size_t len)>;
     virtual void onPixelReply(PixelReplyFn cb) {}
 
+    // Where several displays answer as one source, one of them is picked to answer readback; this
+    // identifies the one last picked for that source, so a capture can tell that it changed.
+    // 0 (default) = there is nothing to pick.
+    virtual uint32_t readerId(uint8_t source) const { (void)source; return 0; }
+
     // Font cache answers (BC_CMD_FONT_HAVE, see Protocol.h), used by ESP32PhoneDisplay::setFont().
     // source tells displays apart when there are several (MultiTransport passes its entry number,
     // DualTransport 0 = BLE and 1 = WiFi, others 0).  Runs in the receive task; the payload is

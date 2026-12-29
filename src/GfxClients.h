@@ -9,6 +9,7 @@
 //    * a full buffer makes send() wait; a client that makes no room is closed
 //    * pings, and closing clients that have gone silent
 //    * one client at a time has touch and keys (GfxInputOwner)
+//    * one client answers screen readback: the longest connected of those showing
 //    * the sketch hears of the first and last client, not of each one
 //
 //  Threads: add(), remove() and receive() come from the transport's network task, send()
@@ -83,6 +84,9 @@ public:
         const bool first = _count == 0;
         Client &c = _c[i];
         c.parser.reset();
+        c.head = 0;
+        c.pingDue = false;
+        c.serial = ++_serials;
         {
             std::lock_guard<std::mutex> g(_m);
             c.used = true;
@@ -213,7 +217,10 @@ public:
                     drop(i, "send failed");                         // and is painted again
                     break;
                 }
+                follow(c, _out, n);
+                sendPing(c);
             }
+            sendPing(c);
         }
     }
 
@@ -246,7 +253,7 @@ public:
     {
         std::lock_guard<std::mutex> g(_m);
         _tx.clear();
-        for (int i = 0; i < MAX; i++) { _c[i].join.clear(); _c[i].joinAt = 0; }
+        for (int i = 0; i < MAX; i++) { _c[i].join.clear(); _c[i].joinAt = 0; _c[i].head = 0; }
     }
 
     // +1 when fonts must be sent again.
@@ -264,13 +271,17 @@ public:
     void onRedrawRequest(std::function<void()> cb)         { _onRedraw = cb; }
     void onDisplayAvailable(std::function<void(bool)> cb)  { _onAvailable = cb; }
     void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) { _onVersion = cb; }
-    // The clients answer as one, source 0.
+    // The clients answer as one, source 0.  Readback answers come from one of them, picked when
+    // the request is sent; readerId() says which (0 = none yet).
+    void onPixelReply(GraphicsTransport::PixelReplyFn cb)  { _onPixel = cb; }
+    uint32_t readerId() const                              { return _reader; }
     void onFontReply(GraphicsTransport::FontReplyFn cb)    { _onFont = cb; }
 
 private:
     struct Client {
         bool     used = false;
         uint32_t id = 0;
+        uint32_t serial = 0;                  // counts up with each arrival: lower = connected longer
         int      reader = -1;                 // its place in _tx, -1 = dropped, being closed
         std::vector<uint8_t> join;            // what it gets before anything else
         size_t   joinAt = 0;                  // ...and how much of that has gone
@@ -279,6 +290,10 @@ private:
         bool     visible = false;             // page in front (AVAILABLE)
         volatile uint32_t lastInMs = 0;       // millis() of the last inbound byte
         BackChannelParser parser;             // one each: their bytes must not mix
+        // Where its outgoing stream stands, so that a ping never lands inside a frame.
+        uint8_t  head = 0, headLo = 0;        // bytes of a frame header gone, and its low length byte
+        uint16_t left = 0;                    // bytes of the frame still to go
+        bool     pingDue = false;             // send one at the next frame boundary
     };
 
     void wire()
@@ -302,6 +317,9 @@ private:
                 if (!shownByOthers(i) && _onRedraw) _onRedraw();
             });
             p.onVersion([this](uint8_t major, uint8_t minor, uint32_t caps) { if (_onVersion) _onVersion(major, minor, caps); });
+            p.onPixelReply([this, i](uint8_t cmd, const uint8_t *d, size_t n) {
+                if (_onPixel && _c[i].serial == _reader) _onPixel(0, cmd, d, n);
+            });
             p.onFontReply([this](const uint8_t *d, size_t n) {
                 if (!_onFont) return;
                 // With several clients, one keeping a font says nothing about the others: say no.
@@ -319,12 +337,41 @@ private:
         const bool joining = c.joinAt < c.join.size();
         size_t n = joining ? c.join.size() - c.joinAt : _tx.pending(c.reader);
         if (n > CHUNK) n = CHUNK;
+        // A ping is waiting: stop at the end of this frame.
+        if (c.pingDue) { const size_t to = c.head < 3 ? 3 - c.head : c.left; if (n > to) n = to; }
         if (!n || !gfxRoomFor(n, SEND_RESERVE)) return 0;
         if (!joining) return _tx.read(c.reader, _out, n);
         memcpy(_out, c.join.data() + c.joinAt, n);
         c.joinAt += n;
         if (c.joinAt == c.join.size()) { std::vector<uint8_t>().swap(c.join); c.joinAt = 0; }
         return n;
+    }
+
+    static bool betweenFrames(const Client &c) { return c.head == 0; }
+
+    // Follow the frames in bytes that are on their way to a client.
+    static void follow(Client &c, const uint8_t *d, size_t n)
+    {
+        while (n) {
+            if (c.head < 3) {
+                if (c.head == 1) c.headLo = *d;
+                if (c.head == 2) c.left = (uint16_t)(c.headLo | (*d << 8));
+                c.head++; d++; n--;
+            } else {
+                const size_t k = n < c.left ? n : c.left;
+                c.left -= (uint16_t)k; d += k; n -= k;
+            }
+            if (c.head == 3 && !c.left) c.head = 0;
+        }
+    }
+
+    // Caller holds _sending.
+    void sendPing(Client &c)
+    {
+        static const uint8_t frame[] = {0xA5, 0x01, 0x00, GFX_CMD_PING};
+        if (!c.used || !c.pingDue || !betweenFrames(c) || !gfxRoomFor(sizeof(frame), SEND_RESERVE) || !_link.ready(c.id)) return;
+        _link.write(c.id, frame, sizeof(frame));
+        c.pingDue = false;
     }
 
     int find(uint32_t id) const
@@ -416,10 +463,23 @@ private:
     void record(const uint8_t *data, uint16_t len)
     {
         const uint8_t cmd = GfxHistory::command(data, len);
+        if (cmd == GFX_CMD_READ_CHECKSUM || cmd == GFX_CMD_READ_PIXELS) pickReader();
         if (GfxHistory::startsPicture(cmd)) { _history.save(); _tx.mark(len); }
         _history.observe(data, len);
         if (cmd == GFX_CMD_CLOSE_DISPLAY) { _history.save(); _tx.mark(); }   // the screen is black again
         if (!_history.intact()) _tx.dropMark();
+    }
+
+    // The longest connected client that is showing the picture, or failing that the longest
+    // connected.  Caller holds _m.
+    void pickReader()
+    {
+        const Client *best = nullptr;
+        for (const Client &c : _c) {
+            if (!c.used) continue;
+            if (!best || (c.visible && !best->visible) || (c.visible == best->visible && c.serial < best->serial)) best = &c;
+        }
+        _reader = best ? best->serial : 0;
     }
 
     void drop(int i, const char *why)
@@ -441,11 +501,9 @@ private:
     // Sent past the buffer, so that pings do not fill up the history.
     void ping()
     {
-        static const uint8_t frame[] = {0xA5, 0x01, 0x00, GFX_CMD_PING};
-        if (!gfxRoomFor(sizeof(frame), SEND_RESERVE) || !lockSend()) return;
+        if (!lockSend()) return;
         std::lock_guard<std::mutex> s(_sending, std::adopt_lock);
-        for (int i = 0; i < MAX; i++)
-            if (_c[i].used && _link.ready(_c[i].id)) _link.write(_c[i].id, frame, sizeof(frame));
+        for (int i = 0; i < MAX; i++) { _c[i].pingDue = _c[i].used; sendPing(_c[i]); }
     }
 
     GfxClientLink  &_link;
@@ -459,6 +517,8 @@ private:
     Client          _c[MAX];
     volatile int      _count = 0;
     volatile uint32_t _linkEpoch = 0;
+    uint32_t          _serials = 0;
+    volatile uint32_t _reader = 0;         // serial of the client that answers readback
     uint32_t          _lastPingMs = 0;
     GfxInputOwner     _input;
     Stats             _stats;
@@ -468,4 +528,5 @@ private:
     std::function<void(bool)>                               _onAvailable;
     std::function<void(uint8_t, uint8_t, uint32_t)>         _onVersion;
     GraphicsTransport::FontReplyFn                          _onFont;
+    GraphicsTransport::PixelReplyFn                         _onPixel;
 };
