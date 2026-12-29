@@ -20,7 +20,7 @@
 //   The TFT is always there: it never leaves.  Whenever a phone joins, the sketch repaints
 //   everything, so the TFT redraws once too.
 // Input: one display owns touch and keys; the others' input is ignored (not queued) until the owner
-// has been silent for 5 s, then the next display to touch takes over (the TFT included).
+// has been silent for 2 s, then the next display to touch takes over (the TFT included).
 // Serial: i = who owns it (4 = the TFT),  h = memory report.
 
 #include <ESP32PhoneDisplay.h>

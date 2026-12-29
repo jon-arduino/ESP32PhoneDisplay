@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Input switches to another display after 2 s without input (was 5 s); a finger held down still keeps it for 10 s.
+
 `GfxSharedBuffer`: one outgoing ring that several displays can read, for more than one browser at once (in progress).
 
 `GfxHistory`: what a display that joins late needs to be painted (in progress).
