@@ -34,6 +34,13 @@ public:
     // font that is no longer kept here.
     bool intact() const { return !_fontsChanged; }
 
+    // False when a font slot is known by fingerprint only: a display without that font cached
+    // cannot be given it from here.
+    bool fontsComplete() const {
+        for (const Font &f : _fonts) if (f.used && !f.complete()) return false;
+        return true;
+    }
+
     void reset() { _now = State(); _saved = State(); for (Font &f : _fonts) f = Font(); _fontsChanged = false; }
 
     void observe(const uint8_t *frame, size_t len) {

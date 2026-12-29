@@ -18,7 +18,7 @@
 //     carries on.  A slow display that keeps draining is only throttled.
 //
 // Input: one display owns touch and keys.  Input from the other displays is ignored (not queued).
-// After the owner has been silent for 5 s (and has no finger down), the next display to touch
+// After the owner has been silent for 2 s (and has no finger down), the next display to touch
 // becomes the owner and its touch goes through (touch again if your first touch was ignored).
 // The owner changes are printed ("[Multi] input: display N took over").  Serial: i = who owns input.
 //

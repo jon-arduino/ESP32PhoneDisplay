@@ -64,7 +64,7 @@
 //  Input owner (stage 4)
 //    One display owns input.  Input from any other display is DISCARDED on arrival: it is not
 //    buffered and never reaches the sketch later.  The first display to send input becomes the
-//    owner.  After the owner has been silent for the idle time (default 5 s) and has no finger
+//    owner.  After the owner has been silent for the idle time (default 2 s) and has no finger
 //    down, another display's next event takes over, and that first event is delivered.  So a
 //    touch-down on a non-owner within the idle time is lost; the user touches again afterwards.
 //    The owner is never replaced while its finger is down.  If the owner disconnects with a
@@ -86,6 +86,7 @@
 //  draw in loop().  send() is for the sketch task only.
 // -----------------------------------------------------------------------------
 
+#include <algorithm>
 #include "../GraphicsTransport.h"
 #include "../GraphicsProtocol.h"
 #include <mutex>
@@ -450,7 +451,7 @@ private:
         {
             std::lock_guard<std::mutex> g(_m);
             // A finger that has been down far too long without any event is stale (lost touch-up).
-            if (_owner >= 0 && _fingerDown && (now - _lastInputMs) >= 2 * _inputIdleMs) {
+            if (_owner >= 0 && _fingerDown && (now - _lastInputMs) >= std::max<uint32_t>(10000, 2 * _inputIdleMs)) {
                 synthUp = true; upX = _lastX; upY = _lastY;      // coordinates of the stale stroke
                 _fingerDown = false;                            // let the new event decide below
             }
@@ -530,7 +531,7 @@ private:
     bool     _localAnnounced = false;
     std::mutex _m;
 
-    uint32_t _inputIdleMs = 5000;
+    uint32_t _inputIdleMs = 2000;
     volatile int8_t   _owner = -1;          // entry that owns input, -1 = nobody
     volatile bool     _fingerDown = false;  // the owner has a finger down
     volatile uint32_t _lastInputMs = 0;
