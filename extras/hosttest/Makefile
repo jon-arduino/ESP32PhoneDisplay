@@ -9,6 +9,9 @@
 #
 # shared_buffer_test: GfxSharedBuffer, the ring several displays read.
 #
+# clients_test: GfxClients, several displays on one transport.  multi_input_test: which
+# display of a MultiTransport has touch and keys.
+#
 # readback_test: readChecksum(), readPixels(), captureScreen() and captureCanvas() against a fake
 # phone; then extras/tools/capture2png.py turns the captures into PNGs and check_png.py checks
 # every pixel of them.
@@ -45,8 +48,18 @@ $(BUILD)/shared_buffer_test: shared_buffer_test.cpp $(LIB)/GfxSharedBuffer.h
 	mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(LIB) -o $@ shared_buffer_test.cpp
 
-test: $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test
+$(BUILD)/clients_test: clients_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp) stubs/Arduino.h
+	mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -DARDUINO=100 -Istubs -I$(LIB) -o $@ clients_test.cpp $(LIB)/BackChannelParser.cpp -lpthread
+
+$(BUILD)/multi_input_test: multi_input_test.cpp $(wildcard $(LIB)/*.h $(LIB)/transport/*.h) stubs/Arduino.h
+	mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -DARDUINO=100 -Istubs -I$(LIB) -o $@ multi_input_test.cpp -lpthread
+
+test: $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test $(BUILD)/clients_test $(BUILD)/multi_input_test
 	./$(BUILD)/shared_buffer_test
+	./$(BUILD)/clients_test
+	./$(BUILD)/multi_input_test
 	./$(BUILD)/font_cache_test
 	./$(BUILD)/readback_test
 	rm -rf $(BUILD)/png

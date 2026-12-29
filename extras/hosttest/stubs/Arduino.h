@@ -34,11 +34,12 @@ private:
     std::string _s;
 };
 
+inline uint32_t hostSkipMs = 0;          // tests add to this to let time pass at once
 inline uint32_t millis()
 {
     static const auto t0 = std::chrono::steady_clock::now();
     return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - t0).count();
+        std::chrono::steady_clock::now() - t0).count() + hostSkipMs;
 }
 inline void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 inline void yield() {}

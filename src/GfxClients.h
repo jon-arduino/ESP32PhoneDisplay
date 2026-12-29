@@ -1,0 +1,427 @@
+#pragma once
+// -----------------------------------------------------------------------------
+//  GfxClients - several displays on one transport, showing the same picture
+//
+//  The transport only says who arrived and left and hands over what they sent; it gives
+//  GfxClients a GfxClientLink to move bytes.  Everything else is here:
+//    * one shared buffer, each client with its own read position
+//    * a new client is painted from the history while the others carry on
+//    * a full buffer makes send() wait; a client that makes no room is closed
+//    * pings, and closing clients that have gone silent
+//    * one client at a time has touch and keys (GfxInputOwner)
+//    * the sketch hears of the first and last client, not of each one
+//
+//  Threads: add(), remove() and receive() come from the transport's network task, send()
+//  from the sketch, drain() and service() from any.  Callbacks run on the caller's task.
+// -----------------------------------------------------------------------------
+#include <Arduino.h>
+#include <functional>
+#include <mutex>
+#include <vector>
+#include "BackChannelParser.h"
+#include "GfxHistory.h"
+#include "GfxInputOwner.h"
+#include "GfxSharedBuffer.h"
+#include "GraphicsProtocol.h"
+#include "GraphicsTransport.h"
+
+// How GfxClients reaches one client.  id is whatever the transport passed to add().
+class GfxClientLink {
+public:
+    virtual ~GfxClientLink() = default;
+    virtual bool ready(uint32_t id) = 0;                                        // can take bytes now
+    virtual bool write(uint32_t id, const uint8_t *data, size_t len) = 0;       // false: bytes are lost
+    virtual void close(uint32_t id) = 0;                                        // remove() follows
+};
+
+class GfxClients {
+public:
+    static constexpr int      MAX     = GfxSharedBuffer::MAX_READERS;
+    static constexpr uint32_t WAIT_MS = 10000;   // block the sketch rather than drop a frame (which corrupts the picture)
+    static constexpr uint32_t DEAD_MS = 9000;    // no inbound byte (pongs arrive every 3 s): gone
+    static constexpr uint32_t PING_MS = 3000;
+
+    struct Stats {                               // diagnostics
+        volatile uint32_t bytesIn = 0, bytesOut = 0, dropFrames = 0, stalls = 0, maxFill = 0, skipDrains = 0, sendFails = 0;
+    };
+
+    // tag starts the log lines, e.g. "[Web]".
+    GfxClients(GfxClientLink &link, const char *tag) : _link(link), _tag(tag) { wire(); }
+
+    bool begin(size_t capacity)
+    {
+        _begun = _tx.begin(capacity);
+        return _begun;
+    }
+
+    // ── Clients ───────────────────────────────────────────────────────────────
+    // Returns false when all places are taken: the transport should refuse the newcomer.
+    bool add(uint32_t id)
+    {
+        int i = 0;
+        while (i < MAX && _c[i].used) i++;
+        if (i == MAX) return false;
+        const bool first = _count == 0;
+        Client &c = _c[i];
+        c.parser.reset();
+        {
+            std::lock_guard<std::mutex> g(_m);
+            c.used = true;
+            c.id = id;
+            c.joining = true;
+            c.visible = false;
+            c.lastInMs = millis();
+            paint(i);
+            _count = _count + 1;
+        }
+        if (first) _linkEpoch = _linkEpoch + 1;
+        if (first && _onConnected) _onConnected();
+        return true;
+    }
+
+    // Returns false if id is not a client (e.g. one that was refused).
+    bool remove(uint32_t id)
+    {
+        const int i = find(id);
+        if (i < 0) return false;
+        const bool wasVisible = _c[i].visible;
+        const GfxInputOwner::Result r = _input.release(i);
+        {
+            std::lock_guard<std::mutex> g(_m);
+            unread(i);
+            _c[i].used = false;
+            _c[i].visible = false;
+            _count = _count - 1;
+        }
+        lift(r);                                                        // its finger
+        if (wasVisible && !shownByOthers(i) && _count && _onAvailable) _onAvailable(false);
+        if (!_count && _onDisconnected) _onDisconnected();
+        return true;
+    }
+
+    // Bytes from a client.
+    void receive(uint32_t id, const uint8_t *data, size_t len)
+    {
+        const int i = find(id);
+        if (i < 0) return;
+        _c[i].lastInMs = millis();
+        _c[i].parser.feed(data, len);
+    }
+
+    int  count() const     { return _count; }
+    bool connected() const { return _count > 0; }
+
+    void closeAll(const char *why)
+    {
+        for (int i = 0; i < MAX; i++) drop(i, why);
+    }
+
+    // For a transport that has stopped draining: only the clients furthest behind are closed.
+    void closeSlowest(const char *why)
+    {
+        size_t behind[MAX] = {}, most = 0;
+        {
+            std::lock_guard<std::mutex> g(_m);
+            for (int i = 0; i < MAX; i++) {
+                if (_c[i].used) behind[i] = _tx.pending(_c[i].reader);
+                if (behind[i] > most) most = behind[i];
+            }
+        }
+        for (int i = 0; i < MAX; i++) if (behind[i] == most) drop(i, why);
+    }
+
+    // ── Output ────────────────────────────────────────────────────────────────
+    // One whole frame.  Recorded even with no client, to paint the next one.
+    void send(const uint8_t *data, uint16_t len)
+    {
+        if (!_begun) return;
+        if (len > _tx.capacity()) {                      // could never fit: refuse instead of stalling and dropping the clients
+            Serial.printf("%s send(): %u byte frame exceeds the %u byte buffer -- dropped\n", _tag, (unsigned)len, (unsigned)_tx.capacity());
+            _stats.dropFrames = _stats.dropFrames + 1;
+            return;
+        }
+        const uint32_t t0 = millis();
+        for (;;) {
+            // Full: wait for the slowest client.  After WAIT_MS drop whoever leaves no room.  Dropping
+            // just this frame would corrupt the picture; a client reconnects and is painted again.
+            const bool giveUp = millis() - t0 > WAIT_MS;
+            uint32_t slow[MAX];
+            int nSlow = 0;
+            {
+                std::lock_guard<std::mutex> g(_m);
+                if (_tx.append(data, len)) {
+                    record(data, len);
+                    if (_count) {
+                        _stats.bytesIn = _stats.bytesIn + len;
+                        const size_t fill = _tx.capacity() - _tx.freeSpace();
+                        if (fill > _stats.maxFill) _stats.maxFill = fill;
+                    }
+                    return;
+                }
+                if (giveUp) {
+                    for (int i = 0; i < MAX; i++)
+                        if (_c[i].used && _c[i].reader >= 0 && _tx.pending(_c[i].reader) + len > _tx.capacity()) {
+                            slow[nSlow++] = _c[i].id;
+                            unread(i);
+                        }
+                }
+            }
+            _stats.stalls = _stats.stalls + 1;
+            if (giveUp) {
+                for (int k = 0; k < nSlow; k++) {
+                    Serial.printf("%s Dropping a client: tx stalled\n", _tag);
+                    _link.close(slow[k]);
+                }
+                continue;
+            }
+            delay(2);
+        }
+    }
+
+    // Give each client what is waiting for it.
+    void drain()
+    {
+        if (!_count || !lockSend()) { if (_count) _stats.skipDrains = _stats.skipDrains + 1; return; }
+        std::lock_guard<std::mutex> s(_sending, std::adopt_lock);
+        for (int i = 0; i < MAX; i++) {
+            Client &c = _c[i];
+            if (!c.used || !_link.ready(c.id)) continue;            // else keep buffering
+            std::vector<uint8_t> out;
+            {
+                std::lock_guard<std::mutex> g(_m);
+                out.swap(c.join);
+                const size_t had = out.size(), more = _tx.pending(c.reader);
+                out.resize(had + more);
+                if (more) _tx.read(c.reader, out.data() + had, more);
+            }
+            if (out.empty()) continue;
+            _stats.bytesOut = _stats.bytesOut + out.size();
+            if (!_link.write(c.id, out.data(), out.size())) {       // batch lost: the picture is now wrong,
+                _stats.sendFails = _stats.sendFails + 1;            // so drop it; it reconnects
+                drop(i, "send failed");                             // and is painted again
+            }
+        }
+    }
+
+    // Call often from the transport's task: closes silent clients and pings the rest.
+    void service()
+    {
+        for (int i = 0; i < MAX; i++) {                              // vanished without a close
+            Client &c = _c[i];
+            if (c.used && millis() - c.lastInMs > DEAD_MS) {
+                c.lastInMs = millis();                               // give the close time to complete
+                drop(i, "no data");
+            }
+        }
+        if (_count && millis() - _lastPingMs >= PING_MS) {
+            ping();
+            _lastPingMs = millis();
+        }
+    }
+
+    // Free room in the buffer, never waits.
+    size_t txSpace() const
+    {
+        if (!_count) return 0;
+        std::lock_guard<std::mutex> g(_m);
+        return _tx.freeSpace();
+    }
+
+    // Throw away what is waiting to be sent.
+    void clear()
+    {
+        std::lock_guard<std::mutex> g(_m);
+        _tx.clear();
+        for (int i = 0; i < MAX; i++) _c[i].join.clear();
+    }
+
+    // +1 when fonts must be sent again.
+    uint32_t     linkEpoch() const { return _linkEpoch; }
+    const Stats &stats() const     { return _stats; }
+
+    // ── Events and input ──────────────────────────────────────────────────────
+    // 0 = take input from all of them.
+    void setInputIdleMs(uint32_t ms) { _input.setIdleMs(ms); }
+
+    void onConnected(std::function<void()> cb)             { _onConnected = cb; }
+    void onDisconnected(std::function<void()> cb)          { _onDisconnected = cb; }
+    void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) { _onTouch = cb; }
+    void onKey(std::function<void(uint8_t)> cb)            { _onKey = cb; }
+    void onRedrawRequest(std::function<void()> cb)         { _onRedraw = cb; }
+    void onDisplayAvailable(std::function<void(bool)> cb)  { _onAvailable = cb; }
+    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) { _onVersion = cb; }
+    // The clients answer as one, source 0.
+    void onFontReply(GraphicsTransport::FontReplyFn cb)    { _onFont = cb; }
+
+private:
+    struct Client {
+        bool     used = false;
+        uint32_t id = 0;
+        int      reader = -1;                 // its place in _tx, -1 = dropped, being closed
+        std::vector<uint8_t> join;            // what it gets before anything else
+        bool     painted = false;             // the history covered the whole picture
+        bool     joining = false;             // has not said it is showing yet
+        bool     visible = false;             // page in front (AVAILABLE)
+        volatile uint32_t lastInMs = 0;       // millis() of the last inbound byte
+        BackChannelParser parser;             // one each: their bytes must not mix
+    };
+
+    void wire()
+    {
+        for (int i = 0; i < MAX; i++) {
+            BackChannelParser &p = _c[i].parser;
+            p.onTouch([this, i](uint8_t cmd, int16_t x, int16_t y, uint8_t z) {
+                const GfxInputOwner::Result r = _input.touch(i, cmd, x, y, millis());
+                if (!r.accept) return;
+                lift(r);
+                if (_onTouch) _onTouch(cmd, x, y, z);
+            });
+            p.onKey([this, i](uint8_t k) {
+                const GfxInputOwner::Result r = _input.key(i, millis());
+                if (!r.accept) return;
+                lift(r);
+                if (_onKey) _onKey(k);
+            });
+            p.onDisplayAvailable([this, i](bool on) { availability(i, on); });
+            p.onRedrawRequest([this, i]() {                 // back in front; the others never lost it
+                if (!shownByOthers(i) && _onRedraw) _onRedraw();
+            });
+            p.onVersion([this](uint8_t major, uint8_t minor, uint32_t caps) { if (_onVersion) _onVersion(major, minor, caps); });
+            p.onFontReply([this](const uint8_t *d, size_t n) {
+                if (!_onFont) return;
+                // With several clients, one keeping a font says nothing about the others: say no.
+                if (_count > 1 && n == 2) { const uint8_t none[2] = {d[0], 0}; _onFont(0, none, 2); }
+                else _onFont(0, d, n);
+            });
+        }
+    }
+
+    int find(uint32_t id) const
+    {
+        for (int i = 0; i < MAX; i++) if (_c[i].used && _c[i].id == id) return i;
+        return -1;
+    }
+
+    bool shownByOthers(int i) const
+    {
+        for (int k = 0; k < MAX; k++) if (k != i && _c[k].used && _c[k].visible) return true;
+        return false;
+    }
+
+    void lift(const GfxInputOwner::Result &r)
+    {
+        if (r.lift && _onTouch) _onTouch(BC_CMD_TOUCH_UP, r.liftX, r.liftY, BC_TOUCH_Z_NONE);
+    }
+
+    // The sketch hears that the display is available when the first client shows it, not for each
+    // one that joins: those are painted from the history, unless it could not paint them.
+    void availability(int i, bool on)
+    {
+        Client &c = _c[i];
+        const bool others = shownByOthers(i);
+        const bool unpainted = on && c.joining && !c.painted;
+        c.visible = on;
+        if (on) c.joining = false;
+        if (!others && _onAvailable) _onAvailable(on);
+        if (unpainted && (others || (_count > 1 && !_onAvailable))) repaintAll();
+    }
+
+    // The history could not paint a newcomer: ask the sketch to draw again, for everyone.
+    void repaintAll()
+    {
+        Serial.printf("%s no history for the new client: asking the sketch to repaint\n", _tag);
+        _linkEpoch = _linkEpoch + 1;                          // fonts too
+        if (_onAvailable)    _onAvailable(true);
+        else if (_onRedraw)  _onRedraw();
+        else if (_onConnected) _onConnected();
+    }
+
+    // A new client: first the settings and everything since the last clear screen (when that is
+    // still in the buffer), then the frames sent from now on.  Caller holds _m.
+    void paint(int i)
+    {
+        Client &c = _c[i];
+        c.join.clear();
+        c.painted = false;
+        if (_tx.hasHistory()) {
+            std::vector<uint8_t> past(_tx.historySize());
+            _tx.copyHistory(past.data());
+            _history.prelude(c.join);
+            for (size_t at = 0; at + 4 <= past.size();) {          // the history is whole frames
+                const size_t n = 3 + (past[at + 1] | (past[at + 2] << 8));
+                if (at + n > past.size()) break;
+                if (GfxHistory::replayable(GfxHistory::command(&past[at], n)))
+                    c.join.insert(c.join.end(), past.begin() + at, past.begin() + at + n);
+                at += n;
+            }
+            // A font the history only asked about is in the first client's cache, maybe not in others'.
+            c.painted = _count == 0 || _history.fontsComplete();
+        }
+        c.reader = _tx.addReader();
+    }
+
+    // Stop buffering for a client.  Caller holds _m.
+    void unread(int i)
+    {
+        _tx.removeReader(_c[i].reader);
+        _c[i].reader = -1;
+        std::vector<uint8_t>().swap(_c[i].join);
+    }
+
+    // A frame that has just gone into the buffer: note where the picture starts and what the
+    // settings were there.  Caller holds _m.
+    void record(const uint8_t *data, uint16_t len)
+    {
+        const uint8_t cmd = GfxHistory::command(data, len);
+        if (GfxHistory::startsPicture(cmd)) { _history.save(); _tx.mark(len); }
+        _history.observe(data, len);
+        if (cmd == GFX_CMD_CLOSE_DISPLAY) { _history.save(); _tx.mark(); }   // the screen is black again
+        if (!_history.intact()) _tx.dropMark();
+    }
+
+    void drop(int i, const char *why)
+    {
+        if (!_c[i].used) return;
+        Serial.printf("%s Dropping a client: %s\n", _tag, why);
+        _link.close(_c[i].id);
+    }
+
+    bool lockSend()                       // wait a little for another thread's drain or ping
+    {
+        for (int ms = 0; ms < 20; ms++) {
+            if (_sending.try_lock()) return true;
+            delay(1);
+        }
+        return _sending.try_lock();
+    }
+
+    // Sent past the buffer, so that pings do not fill up the history.
+    void ping()
+    {
+        static const uint8_t frame[] = {0xA5, 0x01, 0x00, GFX_CMD_PING};
+        if (!lockSend()) return;
+        std::lock_guard<std::mutex> s(_sending, std::adopt_lock);
+        for (int i = 0; i < MAX; i++)
+            if (_c[i].used && _link.ready(_c[i].id)) _link.write(_c[i].id, frame, sizeof(frame));
+    }
+
+    GfxClientLink  &_link;
+    const char     *_tag;
+    bool            _begun = false;
+    mutable std::mutex _m;        // protects _tx, _history and the clients' places in them
+    std::mutex      _sending;     // read + write must be atomic or chunks reorder
+    GfxSharedBuffer _tx;          // outgoing frames; one reader per client
+    GfxHistory      _history;     // settings that go with the start of the history
+    Client          _c[MAX];
+    volatile int      _count = 0;
+    volatile uint32_t _linkEpoch = 0;
+    uint32_t          _lastPingMs = 0;
+    GfxInputOwner     _input;
+    Stats             _stats;
+    std::function<void()>                                   _onConnected, _onDisconnected, _onRedraw;
+    std::function<void(uint8_t, int16_t, int16_t, uint8_t)> _onTouch;
+    std::function<void(uint8_t)>                            _onKey;
+    std::function<void(bool)>                               _onAvailable;
+    std::function<void(uint8_t, uint8_t, uint32_t)>         _onVersion;
+    GraphicsTransport::FontReplyFn                          _onFont;
+};

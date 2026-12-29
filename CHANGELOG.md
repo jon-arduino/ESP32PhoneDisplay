@@ -8,6 +8,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 Input switches to another display after 2 s without input (was 5 s); a finger held down still keeps it for 10 s.
 
+`GfxClients`: everything a transport needs to serve several displays at once (shared buffer, join paint, slow or silent clients, input). `GfxInputOwner`: the rule for who has touch and keys, used by it and by `MultiTransport`.
+
+`MultiTransport`: a finger the input owner holds still for 10 s no longer has its stroke ended and restarted by its own next move.
+
 `GfxSharedBuffer`: one outgoing ring that several displays can read, for more than one browser at once (in progress).
 
 `GfxHistory`: what a display that joins late needs to be painted (in progress).

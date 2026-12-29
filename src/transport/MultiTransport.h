@@ -86,7 +86,7 @@
 //  draw in loop().  send() is for the sketch task only.
 // -----------------------------------------------------------------------------
 
-#include <algorithm>
+#include "../GfxInputOwner.h"
 #include "../GraphicsTransport.h"
 #include "../GraphicsProtocol.h"
 #include <mutex>
@@ -155,16 +155,14 @@ public:
 
     // Input owner idle time: how long the owner must be silent (and have no finger down) before
     // another display can take over.  0 = no owner rule, all input passes through.
-    void     setInputIdleMs(uint32_t ms)    { _inputIdleMs = ms; }
-    uint32_t inputIdleMs() const            { return _inputIdleMs; }
+    void     setInputIdleMs(uint32_t ms)    { _input.setIdleMs(ms); }
+    uint32_t inputIdleMs() const            { return _input.idleMs(); }
 
     // Entry that owns input now, or -1 if nobody does (none yet, or idle long enough to be free).
     int8_t   inputOwner() const
     {
-        int8_t o = _owner;
-        if (o < 0 || !_e[o].connected) return -1;
-        if (!_fingerDown && _inputIdleMs && (millis() - _lastInputMs) >= _inputIdleMs) return -1;
-        return o;
+        int o = _input.owner(millis());
+        return (o >= 0 && _e[o].connected) ? (int8_t)o : -1;
     }
     uint32_t inputDiscarded() const         { return _inputDiscarded; }   // events ignored (not the owner)
 
@@ -439,72 +437,43 @@ private:
         if (fire && _onAvailable) _onAvailable(on);
     }
 
-    // ── Input owner ───────────────────────────────────────────────────────────
-    // Decide whether an input event from entry i goes through.  Takes the lock for the decision,
-    // delivers outside it.  The caller delivers only when this returns true.
-    bool acceptInput(uint8_t i, bool isTouch, uint8_t cmd, int16_t x, int16_t y, bool &synthUp, int16_t &upX, int16_t &upY)
+    // ── Input owner (the rule is in GfxInputOwner) ────────────────────────────
+    // Takes the lock for the decision, delivers outside it.  cmd is 0 for a key.
+    bool acceptInput(uint8_t i, uint8_t cmd, int16_t x, int16_t y)
     {
-        synthUp = false; upX = upY = 0;
-        if (!_inputIdleMs) return true;                         // rule off
-        uint32_t now = millis();
-        bool takeover = false;
+        GfxInputOwner::Result r;
         {
             std::lock_guard<std::mutex> g(_m);
-            // A finger that has been down far too long without any event is stale (lost touch-up).
-            if (_owner >= 0 && _fingerDown && (now - _lastInputMs) >= std::max<uint32_t>(10000, 2 * _inputIdleMs)) {
-                synthUp = true; upX = _lastX; upY = _lastY;      // coordinates of the stale stroke
-                _fingerDown = false;                            // let the new event decide below
-            }
-            bool free = (_owner < 0) || !_e[_owner].connected ||
-                        (!_fingerDown && (now - _lastInputMs) >= _inputIdleMs);
-            if (_owner == (int8_t)i) {
-                // owner: through
-            } else if (free) {
-                takeover = true;
-                _owner = (int8_t)i;
-                _fingerDown = false;
-            } else {
-                _inputDiscarded++;
-                return false;                                   // not the owner: discard, never buffer
-            }
-            _lastInputMs = now;
-            if (isTouch) {
-                if (cmd == BC_CMD_TOUCH_DOWN || cmd == BC_CMD_TOUCH_MOVE) { _fingerDown = true; _lastX = x; _lastY = y; }
-                else if (cmd == BC_CMD_TOUCH_UP)                          { _fingerDown = false; }
-            }
+            const uint32_t now = millis();
+            r = cmd ? _input.touch(i, cmd, x, y, now) : _input.key(i, now);
+            if (!r.accept) _inputDiscarded++;                    // not the owner: discard, never buffer
         }
-        if (takeover) { char nm[8]; nameOf(i, nm, sizeof nm); Serial.printf("[Multi] input: display %s took over\n", nm); }
-        return true;
+        if (r.lift && _onTouch) _onTouch(BC_CMD_TOUCH_UP, r.liftX, r.liftY, BC_TOUCH_Z_NONE);   // close the stale stroke
+        if (r.tookOver && _input.idleMs()) { char nm[8]; nameOf(i, nm, sizeof nm); Serial.printf("[Multi] input: display %s took over\n", nm); }
+        return r.accept;
     }
 
     void entryTouch(uint8_t i, uint8_t c, int16_t x, int16_t y, uint8_t z)
     {
-        bool synth; int16_t ux, uy;
-        if (!acceptInput(i, true, c, x, y, synth, ux, uy)) return;
-        if (synth && _onTouch) _onTouch(BC_CMD_TOUCH_UP, ux, uy, BC_TOUCH_Z_NONE);   // close the stale stroke
-        if (_onTouch) _onTouch(c, x, y, z);
+        if (acceptInput(i, c, x, y) && _onTouch) _onTouch(c, x, y, z);
     }
 
     void entryKey(uint8_t i, uint8_t k)
     {
-        bool synth; int16_t ux, uy;
-        if (!acceptInput(i, false, 0, 0, 0, synth, ux, uy)) return;
-        if (synth && _onTouch) _onTouch(BC_CMD_TOUCH_UP, ux, uy, BC_TOUCH_Z_NONE);
-        if (_onKey) _onKey(k);
+        if (acceptInput(i, 0, 0, 0) && _onKey) _onKey(k);
     }
 
     // An entry went away.  If it owned input, free it now, and end its stroke if a finger was down.
     void releaseOwner(uint8_t i)
     {
-        bool synth = false;
+        GfxInputOwner::Result r;
         {
             std::lock_guard<std::mutex> g(_m);
-            if (_owner != (int8_t)i) return;
-            synth = _fingerDown;
-            _owner = -1; _fingerDown = false;
+            r = _input.release(i);
         }
+        if (!r.accept) return;
         { char nm[8]; nameOf(i, nm, sizeof nm); Serial.printf("[Multi] input: display %s left, input is free\n", nm); }
-        if (synth && _onTouch) _onTouch(BC_CMD_TOUCH_UP, _lastX, _lastY, BC_TOUCH_Z_NONE);
+        if (r.lift && _onTouch) _onTouch(BC_CMD_TOUCH_UP, r.liftX, r.liftY, BC_TOUCH_Z_NONE);
     }
 
     void entryRedraw()
@@ -531,11 +500,7 @@ private:
     bool     _localAnnounced = false;
     std::mutex _m;
 
-    uint32_t _inputIdleMs = 2000;
-    volatile int8_t   _owner = -1;          // entry that owns input, -1 = nobody
-    volatile bool     _fingerDown = false;  // the owner has a finger down
-    volatile uint32_t _lastInputMs = 0;
-    volatile int16_t  _lastX = 0, _lastY = 0;
+    GfxInputOwner _input;
     volatile uint32_t _inputDiscarded = 0;
 
     uint32_t _stallMs     = 2000;
