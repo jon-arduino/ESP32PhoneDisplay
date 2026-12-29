@@ -87,6 +87,7 @@ public:
         c.head = 0;
         c.pingDue = false;
         c.serial = ++_serials;
+        c.heard = 0;
         {
             std::lock_guard<std::mutex> g(_m);
             c.used = true;
@@ -128,6 +129,7 @@ public:
         const int i = find(id);
         if (i < 0) return;
         _c[i].lastInMs = millis();
+        _c[i].heard += len;
         _c[i].parser.feed(data, len);
     }
 
@@ -229,7 +231,10 @@ public:
     {
         for (int i = 0; i < MAX; i++) {                              // vanished without a close
             Client &c = _c[i];
-            if (c.used && millis() - c.lastInMs > DEAD_MS) {
+            const uint32_t last = c.lastInMs;                        // read first: it may move while we look
+            if (c.used && millis() - last > DEAD_MS) {
+                Serial.printf("%s nothing heard from a client for %u ms (%u bytes from it since it joined)\n",
+                              _tag, (unsigned)(millis() - last), (unsigned)c.heard);
                 c.lastInMs = millis();                               // give the close time to complete
                 drop(i, "no data");
             }
@@ -282,6 +287,7 @@ private:
         bool     used = false;
         uint32_t id = 0;
         uint32_t serial = 0;                  // counts up with each arrival: lower = connected longer
+        uint32_t heard = 0;                   // bytes received from it
         int      reader = -1;                 // its place in _tx, -1 = dropped, being closed
         std::vector<uint8_t> join;            // what it gets before anything else
         size_t   joinAt = 0;                  // ...and how much of that has gone

@@ -8,6 +8,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 - Screen readback (`readPixels`, `readChecksum`, `captureScreen`) works with browsers (ESP32WebDisplay): of several, the longest connected visible one answers, and a capture fails if that changes part way.
 - Fix: with several browsers, a ping could be written inside a frame when one was behind.
+- Fix: a message printed by another task could break a row of a screen capture.
 - Examples are grouped in folders by audience (start here, port a sketch, survive reconnects, showcase); test sketches moved to `extras/tests`. New example `Port_GraphicsTest`.
 - Removed examples `BLE_TouchPaint2` and `DualTransport_TouchPaint` (see `BLE_TouchPaint3`, `Multi_TouchPaint3`) and `BLE_protocol_diagnostic`. The `DualTransport` class stays.
 - Deprecated: `DualTransport` now gives a compiler warning; it will be removed in 2.0. Use `MultiTransport`.
