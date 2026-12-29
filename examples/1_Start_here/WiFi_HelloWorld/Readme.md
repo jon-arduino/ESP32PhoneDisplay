@@ -57,6 +57,6 @@ See [docs/transport.md](../../docs/transport.md) for the full trade-off discussi
 ## See also
 
 - `BLE_HelloWorld` — identical example over BLE
-- `DualTransport_TouchPaint` — both transports simultaneously
+- `Multi_TouchPaint3` — BLE and WiFi at the same time
 - [docs/transport.md](../../docs/transport.md) — BLE vs WiFi trade-offs,
   device naming, transport architecture

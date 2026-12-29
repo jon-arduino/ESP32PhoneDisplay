@@ -3,7 +3,7 @@
 //
 // WiFi_TouchPaint3 — finger painting that survives a lost connection (WiFi/TCP)
 //
-// WiFi version of BLE_TouchPaint3 (which is based on BLE_TouchPaint2).  Only the
+// WiFi version of BLE_TouchPaint3.  Only the
 // transport and the test-control wording differ; the restore logic is identical,
 // so BLE and WiFi behave the same after a lost connection.  What is new compared
 // with the original TouchPaint examples:
@@ -157,7 +157,7 @@ void loop()
 
     if (!transport.canSend()) { delay(20); return; }
 
-    // ── Drain entire touch queue (as in BLE_TouchPaint2) ──────────────────────
+    // ── Drain entire touch queue (so fast strokes do not lag) ──────────────────────
     bool drew = false;
 
     while (ts.available()) {

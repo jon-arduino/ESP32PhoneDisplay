@@ -98,7 +98,7 @@ including when to use compat mode and when to go native.
 ## See also
 
 - `BLE_TouchPaint` — touch drawing with simple connection model
-- `BLE_TouchPaint2` — low-latency touch queue draining
+- `BLE_TouchPaint3` — touch queue draining, and surviving a lost connection
 - `BLE_HelloWorld` — connection callbacks explained
 - [docs/porting.md](../../docs/porting.md) — compat vs native packet analysis,
   when compat overhead matters, dual-object pattern

@@ -501,7 +501,7 @@ while (ts.available()) {
 if (drew) display.flush();   // one packet for all points in this pass
 ```
 
-See `BLE_TouchPaint2` for a complete working example and explanation of
+See `BLE_TouchPaint3` for a complete working example and explanation of
 why queue draining and batched flush are inseparable for low-latency drawing.
 
 ---

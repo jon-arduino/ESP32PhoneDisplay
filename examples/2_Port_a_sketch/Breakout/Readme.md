@@ -81,4 +81,4 @@ This baseline port is deliberately simple. Breakout2 demonstrates:
 - `Breakout2` — optimised version showing game-quality improvements
 - [docs/porting.md](../../docs/porting.md) — full porting guide including
   connection interval, touch queue draining, and flush() explained
-- `BLE_TouchPaint2` — touch queue draining demonstrated for drawing apps
+- `BLE_TouchPaint3` — touch queue draining demonstrated for drawing apps

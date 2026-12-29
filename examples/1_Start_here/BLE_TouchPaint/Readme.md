@@ -5,7 +5,7 @@ tap colour swatches to change colour, tap CLEAR to erase.
 
 This is the simpler paint example — one touch point processed per loop pass,
 one flush per stroke. For a low-latency version that stays right under your
-finger at any drawing speed, see **BLE_TouchPaint2**.
+finger at any drawing speed, see **BLE_TouchPaint3**.
 
 ## What this example demonstrates
 
@@ -60,7 +60,7 @@ See [docs/transport.md](../../docs/transport.md) for the full explanation.
 per stroke. At a 15ms BLE connection interval this limits throughput to ~67
 strokes/sec. Fast finger movement generates more than that — lag accumulates.
 
-`BLE_TouchPaint2` solves this by draining the full touch queue each loop pass
+`BLE_TouchPaint3` solves this by draining the full touch queue each loop pass
 and flushing once after all points are drawn. See that example and
 [docs/porting.md](../../docs/porting.md) for a full explanation of the
 technique and why it makes such a dramatic difference.
@@ -73,7 +73,7 @@ porting guide.
 
 ## See also
 
-- `BLE_TouchPaint2` — low-latency version using touch queue draining
+- `BLE_TouchPaint3` — drains the touch queue, and survives a lost connection
 - `BLE_TouchButtons` — on-screen buttons with touch hit detection
 - [docs/transport.md](../../docs/transport.md) — connection callbacks,
   canvas persistence, display availability explained

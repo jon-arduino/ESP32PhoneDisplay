@@ -3,7 +3,7 @@
 //
 // BLE_TouchPaint3 — finger painting that survives a lost connection
 //
-// Based on BLE_TouchPaint2 (batched drawing, queued touch points).  What is new:
+// Drawing is batched and touch points are queued.  What is new:
 //
 //   THE ESP32 IS ALWAYS THE MASTER.  The iPhone is only a display: every time it
 //   (re)connects it starts blank, with touch switched off.  This sketch therefore
@@ -150,7 +150,7 @@ void loop()
 
     if (!transport.canSend()) { delay(20); return; }
 
-    // ── Drain entire touch queue (as in BLE_TouchPaint2) ──────────────────────
+    // ── Drain entire touch queue (so fast strokes do not lag) ──────────────────────
     bool drew = false;
 
     while (ts.available()) {

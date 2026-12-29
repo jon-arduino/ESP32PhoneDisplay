@@ -659,6 +659,7 @@ Start with one transport: it needs the least memory.
 |---|---|---|---|---|
 | **1 Start here** | your first sketch | `BLE_HelloWorld` | BLE | a screen on the phone, and reconnecting |
 | | | `WiFi_HelloWorld` | WiFi | the same over WiFi |
+| | | `BLE_TouchPaint` | BLE | touch, as simply as possible |
 | **2 Port a sketch** | moving TFT code over with few changes | `Breakout` | BLE | a classic game, logic unchanged |
 | | | `Port_GraphicsTest` | BLE | Adafruit's `graphicstest`; the header lists every change |
 | | | `GFX_Pointer` | BLE | code that needs an `Adafruit_GFX` pointer |
@@ -673,7 +674,7 @@ Start with one transport: it needs the least memory.
 | | | `BLE_ScreenCapture` | BLE | the phone's screen as a PNG |
 | | | `CustomTransport` | your own | adding a transport |
 
-`examples/5_Older` keeps earlier versions (`BLE_TouchPaint`, `BLE_TouchPaint2`, `DualTransport_TouchPaint`, `BLE_protocol_diagnostic`). Test sketches are in `extras/tests`.
+Test sketches are in `extras/tests`.
 
 For a browser as the display, see the examples in [ESP32WebDisplay](https://github.com/jon-arduino/ESP32WebDisplay).
 

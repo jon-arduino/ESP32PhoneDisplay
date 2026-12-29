@@ -1,5 +1,5 @@
-// Older  |  Transport: BLE
-// For: earlier version; see BLE_TouchPaint3.
+// 1 Start here  |  Transport: BLE
+// For: your first touch sketch.
 //
 // BLE_TouchPaint — finger painting demo using RemoteTouchScreen
 //
