@@ -11,6 +11,7 @@ static int failures = 0;
 
 struct Peer {
     std::vector<uint8_t> got;
+    size_t largest = 0;
     bool open = true, ready = true, failSend = false;
 };
 struct FakeLink : GfxClientLink {
@@ -19,6 +20,7 @@ struct FakeLink : GfxClientLink {
     bool write(uint32_t id, const uint8_t *d, size_t n) override
     {
         if (peer[id].failSend) return false;
+        if (n > peer[id].largest) peer[id].largest = n;
         peer[id].got.insert(peer[id].got.end(), d, d + n);
         return true;
     }
@@ -203,6 +205,68 @@ int main()
     hostSkipMs += GfxClients::DEAD_MS;
     u.service();
     CHECK(!p.open);
+
+    FakeLink link3;                                     // short of memory: a smaller buffer, and a
+    GfxClients s(link3, "[Test]");                      // newcomer is left to the sketch
+    gfxMemoryLimit() = 7000;
+    CHECK(s.begin(24576) && s.capacity() == 6144);
+    send(s, clear);
+    send(s, dot);
+    for (int i = 0; i < 5; i++) send(s, big);
+    int asked = 0;
+    s.onDisplayAvailable([&](bool on) { asked += on; });
+    gfxMemoryLimit() = 4096;                            // room for a client, not for 5 KB of history
+    s.add(1);
+    say(s, 1, BC_CMD_DISPLAY_AVAILABLE, {1});
+    s.drain();
+    CHECK(link3.peer[1].got.empty());
+    CHECK(s.add(2));
+    s.remove(2);
+    CHECK(s.add(2));
+    say(s, 2, BC_CMD_DISPLAY_AVAILABLE, {1});
+    s.drain();
+    CHECK(link3.peer[2].got.empty() && asked == 2);
+    send(s, dot);
+    s.drain();
+    CHECK(link3.peer[2].got == dot);
+    gfxMemoryLimit() = 3000;                            // too little for another client
+    CHECK(!s.add(3) && s.count() == 2);
+    gfxMemoryLimit() = 100;                             // too little to send: it waits, nothing is lost
+    link3.peer[2].got.clear();
+    send(s, big);
+    s.drain();
+    CHECK(link3.peer[2].got.empty());
+    gfxMemoryLimit() = SIZE_MAX;
+    s.drain();
+    CHECK(link3.peer[2].got == big);
+    s.clear();
+    send(s, clear);
+    for (int i = 0; i < 5; i++) send(s, big);            // a paint and a backlog, in pieces
+    s.add(3);
+    s.drain();
+    CHECK(link3.peer[3].got.size() >= 5 * big.size() && link3.peer[3].largest == GfxClients::CHUNK);
+    GfxClients tiny(link3, "[Test]");
+    CHECK(tiny.begin(10) && tiny.capacity() == GFX_MAX_FRAME_BYTES);
+
+    std::vector<uint8_t> font(16, 0);                   // no memory to keep a font: ask for a repaint
+    font[0] = 1; font[1] = 9; font[10] = 10; font[12] = 0xE8; font[13] = 3;    // 10 glyphs, 1000 B
+    GfxClients f(link3, "[Test]");
+    f.begin(24576);
+    int again = 0;
+    f.onDisplayAvailable([&](bool on) { again += on; });
+    link3.peer.clear();
+    f.add(1);
+    say(f, 1, BC_CMD_DISPLAY_AVAILABLE, {1});
+    send(f, clear);
+    gfxMemoryLimit() = 1000;
+    send(f, cmd(GFX_CMD_FONT_DEFINE, font));
+    std::vector<uint8_t> chunk(5 + 1070, 0);             // all of its data: complete, if it was kept
+    chunk[0] = 1;
+    send(f, cmd(GFX_CMD_FONT_CHUNK, chunk));
+    gfxMemoryLimit() = SIZE_MAX;
+    f.add(2);
+    say(f, 2, BC_CMD_DISPLAY_AVAILABLE, {1});
+    CHECK(again == 2);
 
     printf("%s clients\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;

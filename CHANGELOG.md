@@ -6,6 +6,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Fix: `WiFiTransport.h` included `PingPong.h`, but the file is `Pingpong.h`; this fails to build where file names are case-sensitive (Linux).
+Several displays on a plain ESP32 (no PSRAM): short of memory, `GfxClients` takes a smaller buffer, and asks the sketch to repaint for a newcomer instead of painting it from the history (and does the same for a font it cannot keep a copy of), where it would have restarted the board. Output goes out in 2 KB pieces, only when there is memory to send one; a further client is refused when memory is too low to take it.
+
 Input switches to another display after 2 s without input (was 5 s); a finger held down still keeps it for 10 s.
 
 `GfxClients`: everything a transport needs to serve several displays at once (shared buffer, join paint, slow or silent clients, input). `GfxInputOwner`: the rule for who has touch and keys, used by it and by `MultiTransport`.

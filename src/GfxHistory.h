@@ -11,6 +11,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include "GfxMemory.h"
 #include "GraphicsProtocol.h"
 
 class GfxHistory {
@@ -36,6 +37,13 @@ public:
 
     // False when a font slot is known by fingerprint only: a display without that font cached
     // cannot be given it from here.
+    // No less than what prelude() will add.
+    size_t preludeBound() const {
+        size_t n = 1024;                               // settings, title and buttons
+        for (const Font &f : _fonts)
+            if (f.used) n += f.define.size() + f.body.size() + 16 * (f.body.size() / GFX_FONT_CHUNK_BYTES + 2);
+        return n;
+    }
     bool fontsComplete() const {
         for (const Font &f : _fonts) if (f.used && !f.complete()) return false;
         return true;
@@ -167,9 +175,12 @@ private:
         const uint32_t bytes = 7u * count + u32(p + 12);
         Font *f = slotFor(p[0], u32(p + 1));
         if (!f || bytes > 65536) return;
+        std::vector<uint8_t>().swap(f->body);
+        f->define.clear();
+        f->got = 0;
+        if (!gfxRoomFor(bytes)) return;                // not kept: a newcomer is asked for its own copy
         f->define.assign(p, p + n);
         f->body.assign(bytes, 0);
-        f->got = 0;
     }
     void fontChunk(const uint8_t *p, size_t n) {
         if (n < 5 || p[0] < 1 || p[0] > GFX_FONT_SLOTS) return;
