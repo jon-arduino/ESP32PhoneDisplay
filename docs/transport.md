@@ -11,7 +11,8 @@ You can also implement a custom transport for any channel.
 
 ### Architecture
 
-`WiFiTransport` serves one iPhone or iPad over TCP; a new connection replaces the old one.
+`WiFiTransport` serves up to four iPhones and iPads over TCP, all showing the same picture; a
+fifth is refused. `onConnected` fires for the first and `onDisconnected` when the last leaves.
 The buffering is `GfxClients`, the same code that serves browsers:
 
 ```

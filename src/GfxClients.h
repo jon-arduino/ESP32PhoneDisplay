@@ -138,17 +138,6 @@ public:
         return true;
     }
 
-    // For a transport with one place, where a newcomer takes it: the same as add(), but old goes
-    // without the sketch hearing of it, so it sees one new connection.
-    bool replace(uint32_t old, uint32_t id, const char *address = "")
-    {
-        const int i = find(old);
-        if (i >= 0) forget(i);
-        const bool added = add(id, address);
-        if (!added && i >= 0 && !_count && _onDisconnected) _onDisconnected();
-        return added;
-    }
-
     // Returns false if id is not a client (e.g. one that was refused).
     bool remove(uint32_t id)
     {
@@ -318,8 +307,20 @@ public:
     void setHeartbeat(uint32_t pingMs, uint32_t deadMs)    { _pingMs = pingMs; _deadMs = deadMs; }
     void onPingSent(std::function<void()> cb)              { _onPingSent = cb; }   // to time the answer
     void onPong(std::function<void()> cb)                  { _onPong = cb; }
-    // What came in through one place (0 .. MAX-1); it adds up over the clients that had it.
-    BackChannelParser::Stats parserStats(int place) const  { return _c[place].parser.getStats(); }
+    // What has come in from all clients, those that have gone too.
+    BackChannelParser::Stats parserStats() const
+    {
+        BackChannelParser::Stats sum;
+        for (const Client &c : _c) {
+            const BackChannelParser::Stats s = c.parser.getStats();
+            sum.key1 += s.key1; sum.key2 += s.key2; sum.touch += s.touch; sum.pong += s.pong;
+            sum.redrawRequests += s.redrawRequests; sum.displayAvailable += s.displayAvailable;
+            sum.syncErrors += s.syncErrors; sum.overruns += s.overruns; sum.invalidFrames += s.invalidFrames;
+            sum.versionReplies += s.versionReplies; sum.pixelReplies += s.pixelReplies;
+            sum.fontReplies += s.fontReplies; sum.unknownCmds += s.unknownCmds;
+        }
+        return sum;
+    }
     void resetParserStats()                                { for (Client &c : _c) c.parser.resetStats(); }
     // ── Displays and readback ─────────────────────────────────────────────────
     uint8_t displays(GfxDisplayInfo *list, uint8_t max, GfxDisplayType type)
