@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 - Examples are grouped in folders by audience (start here, port a sketch, survive reconnects, showcase); test sketches moved to `extras/tests`. New example `Port_GraphicsTest`.
 - Removed examples `BLE_TouchPaint2` and `DualTransport_TouchPaint` (see `BLE_TouchPaint3`, `Multi_TouchPaint3`) and `BLE_protocol_diagnostic`. The `DualTransport` class stays.
+- Deprecated: `DualTransport` now gives a compiler warning; it will be removed in 2.0. Use `MultiTransport`.
+- Docs: the `DualTransport` include is `<transport/DualTransport.h>`.
 - Fix: `WiFiTransport.h` included `PingPong.h`, but the file is `Pingpong.h`; this fails to build where file names are case-sensitive (Linux).
 
 Several displays on a plain ESP32 (no PSRAM): short of memory, `GfxClients` takes a smaller buffer, and asks the sketch to repaint for a newcomer instead of painting it from the history (and does the same for a font it cannot keep a copy of), where it would have restarted the board. Output goes out in 2 KB pieces, only when there is memory to send one; a further client is refused when memory is too low to take it.

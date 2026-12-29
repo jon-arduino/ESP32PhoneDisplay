@@ -42,7 +42,7 @@
 #include "transport/WiFiTransport.h"
 #include <functional>
 
-class DualTransport : public GraphicsTransport
+class [[deprecated("use MultiTransport; DualTransport will be removed in 2.0")]] DualTransport : public GraphicsTransport
 {
 public:
     DualTransport(const char *wifiSsid,

@@ -426,7 +426,7 @@ Examples: `Multi_TouchPaint3` (BLE + WiFi), `Multi_TftTouchPaint3` (BLE + WiFi +
 Wraps `BleTransport` and `WiFiTransport`. Both advertise simultaneously. Whichever connects first becomes active. Switching between transports is seamless.
 
 ```cpp
-#include <DualTransport.h>
+#include <transport/DualTransport.h>
 
 DualTransport transport("ssid", "password");
 DualTransport transport("ssid", "password", "hostname", 9000);   // full
