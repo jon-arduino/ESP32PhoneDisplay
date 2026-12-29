@@ -1137,6 +1137,8 @@ struct CapOut {
     bool    paced    = false;
     uint8_t timeouts = 0;                     // in a row; after 3 (nobody is reading) stop waiting
 
+    explicit CapOut(Print &o) : out(o) {}     // gnu++11 (Arduino-ESP32 2.x) needs it
+
     void line(const char *s, size_t n)
     {
         if (timeouts < 3) {
@@ -1189,7 +1191,7 @@ static bool capWrite(Print &out, const char *label, int16_t x, int16_t y, int16_
 {
     char name[33];
     capLabel(name, sizeof name, label);
-    CapOut to{out};
+    CapOut to(out);
     char text[CAP_LINE];
     to.line(text, (size_t)snprintf(text, sizeof text, "GFXCAP BEGIN 2 %s %d %d %d %d\n", name, (int)x, (int)y, (int)w, (int)h));
 

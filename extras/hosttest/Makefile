@@ -56,7 +56,14 @@ $(BUILD)/multi_input_test: multi_input_test.cpp $(wildcard $(LIB)/*.h $(LIB)/tra
 	mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -DARDUINO=100 -Istubs -I$(LIB) -o $@ multi_input_test.cpp -lpthread
 
-test: $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test $(BUILD)/clients_test $(BUILD)/multi_input_test
+# Arduino-ESP32 2.x compiles as gnu++11, stricter than the tests' C++17: check the sources that way.
+# (The BLE and WiFi transports need the ESP32 libraries and are not covered.)
+old-standard: $(ADAFRUIT_GFX)/src/Adafruit_GFX.h
+	$(CXX) -std=gnu++11 -fsyntax-only -Wall -Wno-unused-function -Wno-unused-variable $(INCLUDES) $(LIB)/*.cpp
+	for h in $(LIB)/*.h $(LIB)/transport/MultiTransport.h; do \
+	    echo "#include \"$$h\"" | $(CXX) -std=gnu++11 -fsyntax-only -x c++ -I. $(INCLUDES) - || exit 1; done
+
+test: old-standard $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test $(BUILD)/clients_test $(BUILD)/multi_input_test
 	./$(BUILD)/shared_buffer_test
 	./$(BUILD)/clients_test
 	./$(BUILD)/multi_input_test
@@ -69,4 +76,4 @@ test: $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_tes
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test clean
+.PHONY: all test clean old-standard
