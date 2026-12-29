@@ -598,6 +598,8 @@ See `BLE_TouchPaint3` / `WiFi_TouchPaint3`: a dot ring buffer, one `paintAll()` 
 
 **Out of range.** BLE: the app reconnects by itself when the ESP32 advertises again (supervision timeout 2 s). WiFi: the connection is dropped after the ping timeout (9 s) or a stalled send (5 s) and the app reconnects. Either way the sequence above runs again, so a sketch that repaints in `onDisplayAvailable` needs no other code.
 
+**Reference examples.** [`Web_Meter`](https://github.com/jon-arduino/ESP32WebDisplay/blob/main/examples/Web_Meter/Web_Meter.ino) (simple) and [`Web_Breakout`](https://github.com/jon-arduino/ESP32WebDisplay/blob/main/examples/Web_Breakout/Web_Breakout.ino) (a game) show how to structure a sketch so that it can repaint: state in variables, one function that draws the whole screen, and a flag set by the callbacks. They use a browser as the display, but the pattern is the same over BLE and WiFi.
+
 **Testing without walking away.** `transport.dropLink(holdOffMs)` closes the link now and, for `holdOffMs`, keeps the phone from reconnecting (BLE: stops advertising; WiFi: refuses connections). The TouchPaint3 examples call it from Serial (`d` = now, `D` = 6 s, `L` = 20 s) and the PRG button.
 
 **Frame size.** A single protocol frame is at most 4096 bytes including its header (`GFX_MAX_FRAME_BYTES`). `drawBitmap` / `drawRGBBitmap` split large images into strips automatically; a command that would exceed the limit is dropped with a `[GFX]` warning.
