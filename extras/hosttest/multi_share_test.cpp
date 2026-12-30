@@ -3,6 +3,8 @@
 #include <GfxClients.h>
 #include <transport/MultiTransport.h>
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <cstdio>
 #include <map>
 #include <vector>
@@ -146,6 +148,18 @@ int main()
     drain();
     CHECK(count(app.peer[7].got, read) == 1 && count(web.peer[1].got, read) == 0 && web.sends == 0 && app.sends == 1);
     multi.setReader(0);
+
+    // flush() waits for the fastest display, on whichever transport: here both stop, then
+    // the one on the other transport takes again.
+    web.peer[1].ready = app.peer[7].ready = false;
+    send(dot);
+    std::atomic<bool> freed{false};
+    std::thread later([&] { delay(100); freed = true; app.peer[7].ready = true; });
+    web.clients.flushWait();
+    CHECK(freed);
+    later.join();
+    web.peer[1].ready = true;
+    drain();
 
     // One stops reading: the sketch waits, then only that one is dropped.
     CHECK(web.join(2));

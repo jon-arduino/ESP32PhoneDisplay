@@ -22,7 +22,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 static constexpr uint32_t TASK_SLEEP_MS  = 10;   // task yield interval
-static constexpr uint32_t WRITE_TIMEOUT  = 5000; // max ms the phone takes nothing before it is dropped (must stay < the 9 s pong timeout)
+static constexpr uint32_t WRITE_TIMEOUT  = GfxLog::WAIT_MS; // max ms with no byte of a piece queued before giving up
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Constructor
@@ -33,7 +33,6 @@ WiFiTransport::WiFiTransport(const char *ssid, const char *password,
       _mdnsHostname(mdnsHostname), _tcpPort(tcpPort),
       _deviceName(mdnsHostname)
 {
-    _clients.setStallMs(WRITE_TIMEOUT);
     _clients.onPingSent([this]() { _ping.onPingSent(); });
     _clients.onPong([this]() { _ping.onPongReceived(); });
 }
@@ -112,7 +111,7 @@ void WiFiTransport::send(const uint8_t *data, uint16_t len)
     if (data && len) _clients.send(data, len);
 }
 
-// Returns when what was drawn has been handed to TCP (not: drawn by the phone).
+// Returns when the fastest display has been handed what was drawn (not: has drawn it).
 void WiFiTransport::flush() { _clients.flushWait(); }
 void WiFiTransport::reset() { _clients.clear(); }
 

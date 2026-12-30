@@ -25,8 +25,9 @@
 //  only moves bytes over TCP.  In a MultiTransport it shares one buffer with the others that
 //  can (shareLog), and each command is written once.
 //
-//  flush() returns when what was drawn has been handed to TCP, which holds a sketch that
-//  flushes each frame to the speed of the link.  A phone that takes nothing for 5 s is dropped.
+//  flush() returns when the fastest display has been handed what was drawn, which holds a
+//  sketch that flushes each frame to the speed of the link.  As for browsers, a display that
+//  takes nothing for 10 s is dropped.
 //
 //  Nothing required in loop() — a background task sends and keeps the heartbeat.
 // -----------------------------------------------------------------------------

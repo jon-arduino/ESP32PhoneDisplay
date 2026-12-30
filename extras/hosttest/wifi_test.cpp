@@ -132,10 +132,10 @@ static void alone()
     CHECK(freed && count(s.got, dot) == 1 && !s.closed);
     later.join();
 
-    // ...and a phone that takes nothing for 5 s is dropped, which ends the wait.
+    // ...and a phone that takes nothing for 10 s is dropped, which ends the wait.
     s.room = 0;
     send(dot);
-    std::thread skip([&] { delay(100); hostSkipMs += 5100; });
+    std::thread skip([&] { delay(100); hostSkipMs += 10100; });
     wifi.flush();
     skip.join();
     CHECK(s.closed && s.deleted && disconnects == 3);
