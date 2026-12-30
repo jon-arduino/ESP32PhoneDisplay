@@ -22,7 +22,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 static constexpr uint32_t TASK_SLEEP_MS  = 10;   // task yield interval
-static constexpr uint32_t WRITE_TIMEOUT  = GfxLog::WAIT_MS; // max ms with no byte of a piece queued before giving up
+static constexpr uint32_t WRITE_TIMEOUT  = 5000; // max ms in write() with nothing queued; below the 9 s pong timeout, as the other phones get no pings meanwhile
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Constructor
