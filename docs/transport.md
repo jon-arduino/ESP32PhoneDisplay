@@ -258,7 +258,7 @@ void setup() {
 - **Input owner:** one display owns touch and keys. Input from the others is ignored (never queued). After the owner has been silent for 2 s (`setInputIdleMs()`) and has no finger down, the first display to touch becomes the owner. `inputOwner()` tells who.
 - **Real TFT:** `transport.add(tft)` takes any `Adafruit_GFX` display. Every drawing call is also made on it directly, as a plain Adafruit_GFX call; nothing is encoded or buffered for it. It is always there (`onDisplayAvailable(false)` never fires) and one TFT can be attached. Its touch panel: `transport.setLocalTouch(reader)`, polled by `RemoteTouchScreen`, same owner rule. `transport.localKey(k)` for a board button. Set the TFT up yourself and pass its size to `display.begin(w, h)`.
 - **Display features:** the library asks each display what it supports (`GFX_CMD_VERSION_QUERY`); a display that does not answer is treated as protocol 1.0 with the baseline features. `transport.protocolLevel()` and `transport.caps()` give the common set.
-- **One display per transport:** a second phone on WiFi (or a second browser) replaces the first.
+- **Displays per transport:** one over BLE, up to four phones over WiFi and up to four browsers; a further one is refused. A classic ESP32 (no PSRAM) with BLE, WiFi and web together has little memory to spare: use one or two transports there, or an ESP32-S3 with PSRAM.
 - **Single-transport sketches** do not change: `BleTransport`, `WiFiTransport` and `WebTransport` keep their API and callbacks.
 
 Examples: `Multi_TouchPaint3` (BLE + WiFi), `Multi_TftTouchPaint3` (BLE + WiFi + a real TFT on the ESP32RemoteTFT hardware).
