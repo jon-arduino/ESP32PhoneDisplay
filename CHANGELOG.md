@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - In a `MultiTransport`, WiFi phones and browsers share one buffer: each frame is written once.
 - `displays()` lists the connected displays and `setReadSource()` chooses which one a readback reads; with none chosen, the longest connected visible one. A capture reads one display throughout and fails if it disconnects. Readback also works with browsers.
 - For transport writers: `GfxClientTransport` (what `WiFiTransport` and the browser transport are built on), `GfxClients`, `GfxSharedBuffer`, `GfxHistory`, `GfxLog` and `GfxInputOwner`.
+- Example `HighRes_Instruments`: a dial, chart and large readouts at 1200 x 2400, with a button to compare with 240 x 480.
 - Example `Port_GraphicsTest` (Adafruit's `graphicstest`) and example `WiFi_DemoReel`: ports of `Breakout2`, `graphicstest`, TFT_eSPI clock and meters, plus the Mandelbrot set, with Next and Hold toolbar buttons. WiFi details go in a `secrets.h` that git ignores.
 - `extras/tools/esp.py`: build, flash, monitor and test any example, with the board detected from the chip on USB (`boards.json`). See `extras/tools/README.md`.
 - `BLE_SelfTest` can run over WiFi (`SELFTEST_WIFI`).

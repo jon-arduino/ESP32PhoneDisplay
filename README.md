@@ -778,6 +778,7 @@ Start with one transport: it needs the least memory.
 | | | `Multi_TouchPaint3` | BLE + WiFi | two displays at once |
 | | | `Multi_TftTouchPaint3` | BLE + WiFi + TFT | the same plus a real TFT |
 | | | `WiFi_DemoReel` | WiFi | classic Adafruit_GFX and TFT_eSPI demos |
+| | | `HighRes_Instruments` | BLE + WiFi | a dial, chart and readouts at 1200 x 2400 |
 | | | `BLE_Telemetry` | BLE | live readings |
 | | | `BLE_TouchButtons` | BLE | touch buttons |
 | | | `BLE_ScreenCapture` | BLE | the phone's screen as a PNG |
