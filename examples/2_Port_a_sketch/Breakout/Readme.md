@@ -17,7 +17,7 @@ draining, and connection-aware pause/resume.
   10–30fps regardless of game loop speed
 - **`onConnected` / `onDisconnected`** — simple reconnect handling that
   restarts the game on reconnect
-- **T1 / T2 toolbar** — autoplay and player mode via iPhone toolbar buttons
+- **Auto / Play buttons** — two toolbar buttons the sketch adds with `setButton1/2`
 - **`#Ported:` comments** — every line that changed from the original is
   marked with the original code shown alongside
 
@@ -29,9 +29,9 @@ draining, and connection-aware pause/resume.
 ## How to run
 
 1. Flash to your ESP32
-2. Open RemoteGraphics → **Bluetooth** → connect
+2. Open RemoteGFX → **Bluetooth** → connect
 3. Tap the screen to start. Drag your finger to move the paddle.
-4. Press **T1** in the toolbar for autoplay, **T2** for player control.
+4. Press **Auto** in the toolbar to let the game play itself, **Play** to take over.
 
 ## Porting changes
 
@@ -61,7 +61,7 @@ a 200fps game loop only updates the display 10 times per second.
 Setting 15ms cuts this to ~67fps potential — the difference between unplayable
 and smooth. **This is the first thing to add when porting any game.**
 
-See [docs/porting.md](../../docs/porting.md) for the full explanation.
+See [docs/porting.md](../../../docs/porting.md) for the full explanation.
 
 ## What Breakout2 improves
 
@@ -79,6 +79,6 @@ This baseline port is deliberately simple. Breakout2 demonstrates:
 ## See also
 
 - `Breakout2` — optimised version showing game-quality improvements
-- [docs/porting.md](../../docs/porting.md) — full porting guide including
+- [docs/porting.md](../../../docs/porting.md) — full porting guide including
   connection interval, touch queue draining, and flush() explained
 - `BLE_TouchPaint3` — touch queue draining demonstrated for drawing apps

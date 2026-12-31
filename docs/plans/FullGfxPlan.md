@@ -1,4 +1,4 @@
-# Plan: full Adafruit_GFX compatibility (1.4)
+# Plan: full Adafruit_GFX compatibility (a future release)
 
 **Goal:** every public Adafruit_GFX function works on `ESP32PhoneDisplay`, on the iPhone, in the browser
 and on an attached TFT, with the same pixels.
@@ -49,4 +49,4 @@ app). Either the shape as lines, slow but visible, or nothing, with one warning 
 1. Library: sections 1, 2 and the coverage test.
 2. Protocol for section 3, then the app and the web page, then the library functions that use it.
 3. Board test with phone, browser and TFT; update the compatibility page; release the app first, then
-   ESP32PhoneDisplay 1.4.0, then ESP32WebDisplay 1.4.0.
+   ESP32PhoneDisplay, then ESP32WebDisplay.

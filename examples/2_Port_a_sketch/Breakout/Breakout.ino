@@ -130,6 +130,13 @@ static volatile bool _drawPending = false;
 static volatile bool _autoPlay    = false;
 static volatile int  _autoPlayMsg = 0;   // 1=ON, 2=OFF — printed from loop()
 
+// Toolbar buttons only exist once the sketch names them.
+static void addButtons()
+{
+    display.setButton1("Auto");    // sends key '1': the game plays itself
+    display.setButton2("Play");    // sends key '2': you play
+}
+
 // ── setup() ──────────────────────────────────────────────────────────────────
 
 void setup()
@@ -137,7 +144,7 @@ void setup()
     Serial.begin(115200);
     Serial.println("[Breakout] Booting...");
 
-    // onKey — T1=autoplay, T2=player. Serial deferred to loop() — unsafe on core 0.
+    // onKey — "Auto" button = autoplay, "Play" button = you play. Serial deferred to loop() — unsafe on core 0.
     transport.onKey([](uint8_t key) {
         if      (key == '1') { _autoPlay = true;  _autoPlayMsg = 1; }
         else if (key == '2') { _autoPlay = false; _autoPlayMsg = 2; }
@@ -164,6 +171,7 @@ void setup()
 
     level = 0;
     display.begin(DISP_W, DISP_H);
+    addButtons();
     ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);
     newGame(&games[0], &state);
 }
@@ -184,6 +192,7 @@ void loop()
         level = 0;
         state.score = 0;
         display.begin(DISP_W, DISP_H);
+        addButtons();
         ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);
         newGame(&games[0], &state);
         return;

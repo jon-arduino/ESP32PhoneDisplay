@@ -4,17 +4,15 @@
 // BLE_TouchButtons — touch button demo with performance comparison
 //
 // Shows three colour buttons on the iPhone display. Tap a button to activate
-// it. Toolbar buttons T1 and T2 update the status area when pressed.
+// it. The toolbar button "Hello" writes to the status area; "Reset" clears the selection.
 //
-// Demonstrates a simple connection model suited to apps where the display
-// is self-managing — buttons are always redrawn from current state when
-// touched, so no redraw is needed on reconnect. Drawing simply resumes
-// when the link comes back up.
+// Demonstrates a simple connection model: the screen is nothing but the buttons
+// and a status line, so after a reconnect the sketch just sets it up again.
 //
 // Connection handling:
 //   onDisplayAvailable — primary signal. Pauses interaction when display goes
-//     offline. Resumes when back. No redraw triggered.
-//   onConnected/onDisconnected — transport-level fallback.
+//     offline. Resumes when back.
+//   onDisconnected — the next connection starts blank, so the session is set up again.
 //   onRedrawRequest — fires when app returns from background. Triggers a
 //     full button redraw to rebuild any content iOS may have cleared.
 //
@@ -79,7 +77,7 @@ Adafruit_GFX_Button btnRed, btnGreen, btnBlue;
 // and act on it in loop() instead. This avoids concurrency issues and keeps BLE callbacks fast.
 static volatile bool    _displayOffline = false;  // set when display is offline. Cleared on connect.
 static volatile bool    _redrawPending  = false;  // set when buttons need redrawing (app foreground return).
-static volatile uint8_t _keyPending     = 0;      // toolbar key press — '1'=T1  '2'=T2  0=none
+static volatile uint8_t _keyPending     = 0;      // toolbar key press — '1'=Hello  '2'=Reset  0=none
 static volatile bool    _displayReset   = true;   // set when new connection may have lost session state and display should be reset with begin(). Cleared in loop() after handling.
 
 // ── Forward declarations ──────────────────────────────────────────────────────
@@ -126,7 +124,7 @@ void setup()
     });
 
     // onKey — fires when toolbar button pressed in iPhone app.
-    // T1 sends '1', T2 sends '2'.
+    // "Hello" sends '1', "Reset" sends '2'.
     transport.onKey([](uint8_t key) {
         _keyPending = key;
     });
@@ -169,11 +167,12 @@ void loop()
         uint8_t key = _keyPending;
         _keyPending  = 0;
         if (key == '1') {
-            updateStatus("Toolbar: T1", WHITE);
-            Serial.println("[Key] T1");
+            updateStatus("Hello from the toolbar", WHITE);
+            Serial.println("[Key] Hello");
         } else {
-            updateStatus("Toolbar: T2", WHITE);
-            Serial.println("[Key] T2");
+            drawButtons(false, false, false);
+            updateStatus("Tap a button", GREY);
+            Serial.println("[Key] Reset");
         }
         Serial.flush();
         return;
@@ -217,8 +216,8 @@ void initSession()
     // On reconnect, session state is intact — begin() not needed.
     tft.begin();
     tft.setTitle("Touch Buttons");
-    tft.setButton1("T1");
-    tft.setButton2("T2");
+    tft.setButton1("Hello");
+    tft.setButton2("Reset");
 
     tft.fillScreen(BLACK);
 
