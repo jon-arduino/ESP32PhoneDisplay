@@ -28,7 +28,7 @@ native drawing modes side by side.
 ## How to run
 
 1. Flash to your ESP32
-2. Open RemoteGraphics → **Bluetooth** → connect
+2. Open RemoteGFX → **Bluetooth** → connect
 3. Tap RED, GREEN, or BLUE to activate a button
 4. Press **T1** or **T2** in the app toolbar — status bar updates
 5. Tap repeatedly and watch RED redraw slower than GREEN and BLUE
@@ -57,7 +57,7 @@ All three buttons flush together in `drawButtons()`. The ~200 RED commands
 and ~20 GREEN+BLUE commands drain together in one batch before `flush()`.
 At a 15ms connection interval, the whole batch drains in 1–2 intervals —
 still fast enough to feel instant. The overhead of compat mode is hidden in
-the batch. See [docs/porting.md](../../docs/porting.md) for the full packet
+the batch. See [docs/porting.md](../../../docs/porting.md) for the full packet
 analysis and when compat overhead becomes visible.
 
 ## Dual display objects
@@ -87,12 +87,12 @@ Buttons are always drawn from current state on touch — there is nothing to
 reconstruct on reconnect beyond rebuilding what the display currently shows.
 This makes TouchButtons an example of the **simple connection model** where
 minimal connection handling is needed. See
-[docs/transport.md](../../docs/transport.md) for the full explanation.
+[docs/transport.md](../../../docs/transport.md) for the full explanation.
 
 ## Porting from Adafruit_GFX
 
 Drawing calls are identical. Lines that differ are marked `// #Ported:` in
-the source. See [docs/porting.md](../../docs/porting.md) for the full guide
+the source. See [docs/porting.md](../../../docs/porting.md) for the full guide
 including when to use compat mode and when to go native.
 
 ## See also
@@ -100,7 +100,7 @@ including when to use compat mode and when to go native.
 - `BLE_TouchPaint` — touch drawing with simple connection model
 - `BLE_TouchPaint3` — touch queue draining, and surviving a lost connection
 - `BLE_HelloWorld` — connection callbacks explained
-- [docs/porting.md](../../docs/porting.md) — compat vs native packet analysis,
+- [docs/porting.md](../../../docs/porting.md) — compat vs native packet analysis,
   when compat overhead matters, dual-object pattern
-- [docs/transport.md](../../docs/transport.md) — connection model, display
+- [docs/transport.md](../../../docs/transport.md) — connection model, display
   availability, `onRedrawRequest`

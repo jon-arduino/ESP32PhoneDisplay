@@ -10,9 +10,6 @@
 // Change to a unique name for multi-device deployments.
 // See docs/transport.md for device naming guidance.
 //
-// For a detailed walkthrough of callbacks and protocol diagnostics,
-// see BLE_HelloWorld_Debug.
-//
 // Porting from Adafruit_GFX: all drawing calls are identical. Only setup
 // and connection handling change — see #Ported comments throughout and
 // docs/porting.md for the full porting guide.

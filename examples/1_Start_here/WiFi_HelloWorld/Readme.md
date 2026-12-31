@@ -36,7 +36,7 @@ the app.
 This example uses `setDeviceName("Hello_ESP32")` and
 `setSoftAP("Hello_ESP32-AP", ...)` to give the device recognisable names.
 The default ("esp32-display") is fine for single-device use but becomes
-ambiguous with multiple devices. See [docs/transport.md](../../docs/transport.md)
+ambiguous with multiple devices. See [docs/transport.md](../../../docs/transport.md)
 for the full device naming guide including the MAC address approach for
 unique auto-naming.
 
@@ -52,11 +52,11 @@ The connection handling code is identical. The practical differences:
 | Power | Lower | Higher |
 | Performance | Comparable (with setConnectionInterval) | Comparable |
 
-See [docs/transport.md](../../docs/transport.md) for the full trade-off discussion.
+See [docs/transport.md](../../../docs/transport.md) for the full trade-off discussion.
 
 ## See also
 
 - `BLE_HelloWorld` — identical example over BLE
 - `Multi_TouchPaint3` — BLE and WiFi at the same time
-- [docs/transport.md](../../docs/transport.md) — BLE vs WiFi trade-offs,
+- [docs/transport.md](../../../docs/transport.md) — BLE vs WiFi trade-offs,
   device naming, transport architecture

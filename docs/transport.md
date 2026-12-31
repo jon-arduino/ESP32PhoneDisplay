@@ -1,9 +1,9 @@
 # Transport Architecture
 
 ESP32PhoneDisplay separates the graphics API from the communication channel
-via the `GraphicsTransport` abstract base class. Two transports are provided:
-`BleTransport` (BLE/Nordic UART) and `WiFiTransport` (AsyncTCP/mDNS).
-You can also implement a custom transport for any channel.
+via the `GraphicsTransport` abstract base class. The library provides
+`BleTransport` (BLE/Nordic UART), `WiFiTransport` (AsyncTCP/mDNS) and `MultiTransport`
+(several at once); ESP32WebDisplay adds `WebTransport`. You can also implement a custom transport for any channel.
 
 ---
 
@@ -164,24 +164,11 @@ transport.onConnInterval([](float intervalMs) { ... });
 transport.onRedrawRequest([]() { ... });
 ```
 
-The iPhone app sends `BC_CMD_REDRAW_REQUEST` in two situations:
-
-**1. After BLE reconnect.**
-The iPhone's framebuffer persists across a BLE disconnect — the display
-shows stale content, not a blank screen. When BLE reconnects, any commands
-the ESP32 sends are applied on top of that stale state, producing a garbled
-display. The app sends `BC_CMD_REDRAW_REQUEST` to ask the ESP32 to rebuild
-the full screen from scratch.
-
-**2. When the app returns to the foreground.**
-If the user switches to another app and back, BLE stays connected the whole
-time but the app may not have rendered commands received while backgrounded.
-The display state is unknown. The app sends `BC_CMD_REDRAW_REQUEST` on
-foreground so the ESP32 can rebuild a coherent display — even though BLE
-was never dropped.
-
-`onConnected` alone cannot cover case 2. Register `onDisplayAvailable` and
-`onRedrawRequest` together for complete coverage:
+The app sends `BC_CMD_REDRAW_REQUEST` when it returns to the foreground. If the user switches to
+another app and back, the connection may stay up while the app has not drawn what arrived in the
+meantime, so the picture may be incomplete. `onConnected` does not cover this, and on a new
+connection the app starts blank and reports `onDisplayAvailable(true)`. Register
+`onDisplayAvailable` and `onRedrawRequest` together for complete coverage:
 
 ```cpp
 transport.onDisplayAvailable([](bool available) {
@@ -197,7 +184,7 @@ transport.onDisconnected([]() { _displayOffline = true; });
 ```
 
 For static displays that never update, `onRedrawRequest` is still recommended
-— without it a reconnect or app-switch leaves stale content on screen until
+— without it an app switch can leave an incomplete picture on screen until
 the next draw call.
 
 ### Connection interval
@@ -216,9 +203,6 @@ transport.updateConnectionInterval(15, 30);
 // Query current interval (0 if not yet known)
 float ms = transport.connIntervalMs();
 ```
-
-For latency-sensitive applications (games, touch paint), WiFi transport
-gives significantly lower and more consistent latency than BLE.
 
 ### Diagnostics
 
@@ -256,8 +240,8 @@ void setup() {
 }
 ```
 
-- **Joins and leaves:** `onDisplayAvailable(true)` fires whenever any display joins, so the sketch repaints and the repaint goes to all displays. `false` fires only when the last display leaves.
-- **Slow displays:** the sketch is throttled to the slowest display; a display that accepts no data for 2 s (`setStallTimeoutMs()`) is disconnected and the others carry on.
+- **Joins and leaves:** `onDisplayAvailable(true)` fires when a BLE or custom display joins, and when the first WiFi phone or browser does. Further phones and browsers are painted from the shared buffer. `false` fires only when the last display leaves.
+- **Slow displays:** for WiFi phones and browsers `flush()` returns with the fastest of them, and one that takes nothing for 10 s is disconnected. A BLE or custom transport throttles the sketch to its own speed, and is disconnected after accepting no data for 2 s (`setStallTimeoutMs()`).
 - **Input owner:** one display owns touch and keys. Input from the others is ignored (never queued). After the owner has been silent for 2 s (`setInputIdleMs()`) and has no finger down, the first display to touch becomes the owner. `inputOwner()` tells who.
 - **Real TFT:** `transport.add(tft)` takes any `Adafruit_GFX` display. Every drawing call is also made on it directly, as a plain Adafruit_GFX call; nothing is encoded or buffered for it. It is always there (`onDisplayAvailable(false)` never fires) and one TFT can be attached. Its touch panel: `transport.setLocalTouch(reader)`, polled by `RemoteTouchScreen`, same owner rule. `transport.localKey(k)` for a board button. Set the TFT up yourself and pass its size to `display.begin(w, h)`.
 - **Display features:** the library asks each display what it supports (`GFX_CMD_VERSION_QUERY`); a display that does not answer is treated as protocol 1.0 with the baseline features. `transport.protocolLevel()` and `transport.caps()` give the common set.
@@ -339,7 +323,7 @@ background task if your channel is slow. Never block for more than a
 few milliseconds.
 
 **`canSend()` is checked before every command.** If false, the command
-is silently dropped.
+is silently dropped, unless `keepsHistory()` returns true.
 
 **`flush()` marks frame boundaries.** If you buffer, drain here.
 If you send immediately in `send()`, leave as no-op.
@@ -350,7 +334,7 @@ stale commands queued before the connection dropped.
 ### Thread safety
 
 If `send()` may be called from multiple FreeRTOS tasks, protect your
-buffer with a mutex (see `WiFiTransport`), or use an SPSC ring buffer (no mutex
+buffer with a mutex (see `GfxLog.h`), or use an SPSC ring buffer (no mutex
 needed for single producer/consumer).
 
 ### Wire protocol
@@ -369,8 +353,8 @@ for the full wire format.
 | Factor              | BLE              | WiFi             |
 |---------------------|------------------|------------------|
 | Setup               | Zero config      | SSID + password  |
-| Latency             | 15–45ms          | 1–5ms            |
-| Throughput          | ~20 KB/s         | ~500 KB/s        |
+| Round trip          | 15–45ms          | ~35ms            |
+| Throughput          | ~23 KB/s         | ~100 KB/s        |
 | Range               | ~10m             | ~50m             |
 | Best for            | Simple displays  | Touch, animation |
 | Away from network   | Always works     | Use SoftAP       |
@@ -434,8 +418,7 @@ touch drawing and game input:
 
 - **BLE** — set `transport.setConnectionInterval(15, 15)` for games and
   touch apps. Without this, iOS default (30–100ms) severely limits update rate.
-- **WiFi** — `setNoDelay(true)` is set automatically. Auto-flush at 25ms.
-  No equivalent of the connection interval bottleneck.
+- **WiFi** — `setNoDelay(true)` is set automatically. No equivalent of the connection interval bottleneck.
 
 Neither transport requires manual flush rate tuning for typical use.
 
