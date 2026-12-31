@@ -336,7 +336,7 @@ void resetBcStats();
 
 | Field | Description |
 |-------|-------------|
-| `key1`, `key2` | T1/T2 button presses received |
+| `key1`, `key2` | Toolbar button 1 and 2 presses received |
 | `touch` | Touch events received |
 | `pong` | Ping responses received |
 | `syncErrors` | Bytes discarded waiting for frame start |

@@ -13,9 +13,9 @@ finger at any drawing speed, see **BLE_TouchPaint3**.
   drawn per loop pass.
 - **Colour swatches and a CLEAR button** hit-tested in the sketch.
 
-It has no connection handling: it draws its screen once, when the first phone connects. After a
-reconnect the app is blank and this sketch does not redraw it, so reset the board. See
-**BLE_TouchPaint3** for a paint sketch that survives a lost connection.
+Connection handling is the minimum: after a reconnect it draws the screen and switches touch on
+again, but the painting is gone, because the sketch does not keep it. See **BLE_TouchPaint3** for
+a paint sketch that brings the painting back.
 
 ## Hardware required
 

@@ -148,7 +148,7 @@ transport.onConnected([]() { ... });
 // onDisplayAvailable(false) may not arrive from the app.
 transport.onDisconnected([]() { ... });
 
-// Called when iPhone presses T1 (key='1') or T2 (key='2') toolbar button.
+// Called when iPhone presses toolbar button 1 (key='1') or 2 (key='2').
 transport.onKey([](uint8_t key) { ... });
 
 // Called when iOS accepts or changes the BLE connection interval.
