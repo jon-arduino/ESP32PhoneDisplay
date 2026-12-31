@@ -223,21 +223,7 @@ The iPhone app always scales this canvas to fill the screen — the virtual
 size controls how many drawing coordinates you have, not how large the
 result appears physically. The display is always full screen.
 
-**Resolution — virtual pixel density:**
-
-The iPhone scales the canvas by approximately `screen_size / virtual_size`.
-At low virtual resolution each virtual pixel maps to many physical pixels —
-drawings look blocky. At high resolution each virtual pixel is small —
-drawings are sharp but lines and text may be very fine.
-
-| Virtual size | Effect on iPhone |
-|---|---|
-| 128×160 | ~3× physical pixels per virtual pixel — very blocky. 1px lines look thick. Text at textSize(1) appears large. |
-| 240×320 | ~1.6× — slightly soft. Good baseline. Text readable at textSize(1). |
-| 480×854 | ~0.8× — sharp. 1px lines may be barely visible. Use textSize(2)+ for readability. |
-
-There is no performance cost to choosing a larger virtual canvas — the ESP32
-sends coordinates, not pixels. Choose size based on the visual result you want.
+For choosing and changing the resolution, see [Screen size and resolution](../README.md#screen-size-and-resolution).
 
 **Aspect ratio — filling the screen:**
 

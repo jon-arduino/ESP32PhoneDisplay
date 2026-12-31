@@ -1,5 +1,8 @@
 # ESP32PhoneDisplay
 
+**Your Adafruit_GFX-style ESP32 sketch, drawn on your iPhone, iPad or any browser. No TFT to buy, wire or power.**  
+**Use the high-res touchscreen you already own.**
+
 Use an iPhone or iPad as a wireless display for your ESP32 project. Draw graphics, receive touch input, and build interactive UIs — all over BLE or WiFi, with no hardware display required.
 
 The library speaks directly to the **RemoteGFX** app, [free on the App Store](https://apps.apple.com/app/remotegfx/id6777516724). The ESP32 sends compact binary drawing commands; the app renders them full-screen in real time.
@@ -12,7 +15,7 @@ The library speaks directly to the **RemoteGFX** app, [free on the App Store](ht
 
 - **Adafruit GFX–compatible API** — pixels, lines, rectangles, circles, triangles, text, custom fonts, bitmaps. Not yet the newer shapes (ellipses, rotated rectangles) and some helpers: see [what is supported](docs/adafruit-gfx-compatibility.md)
 - **BLE and WiFi transports** — BLE for zero-config simplicity, WiFi for high throughput
-- **MultiTransport** — up to four displays at once (iPhone over BLE, iPhone over WiFi, a browser, a real TFT), one drawing call for all of them
+- **MultiTransport** — one phone over BLE, up to four over WiFi, up to four browsers (ESP32WebDisplay) and a real TFT, all from one drawing call. A classic ESP32 may run short of memory with all of them
 - **DualTransport** *(deprecated, use MultiTransport)* — advertise BLE and WiFi simultaneously, switch seamlessly
 - **RemoteTouchScreen** — Adafruit_TouchScreen–compatible touch input via back-channel
 - **Compat layer** — drop-in replacement for Adafruit_TFTLCD sketches with minimal changes
@@ -47,22 +50,25 @@ Install all three via the Arduino Library Manager or PlatformIO before using thi
 BleTransport      transport;
 ESP32PhoneDisplay display(transport);
 
+volatile bool paintPending = false;
+
 void setup() {
-    transport.onDisplayAvailable([](bool available) {
-        if (available) {                       // phone connected and ready: draw (again) from scratch
-            display.begin(240, 320);
-            display.fillScreen(0x0000);
-            display.setCursor(20, 140);
-            display.setTextColor(0xFFFF);
-            display.setTextSize(3);
-            display.print("Hello iPhone!");
-            display.flush();
-        }
-    });
+    transport.onDisplayAvailable([](bool available) { if (available) paintPending = true; });
     transport.begin();
 }
 
-void loop() {}
+void loop() {
+    if (paintPending) {                    // never draw inside a callback
+        paintPending = false;
+        display.begin(240, 320);
+        display.fillScreen(0x0000);
+        display.setCursor(20, 140);
+        display.setTextColor(0xFFFF);
+        display.setTextSize(3);
+        display.print("Hello iPhone!");
+        display.flush();
+    }
+}
 ```
 
 Open RemoteGFX on your iPhone, tap **BLE**, select **ESP32-Display** — your message appears instantly.
@@ -76,18 +82,21 @@ Open RemoteGFX on your iPhone, tap **BLE**, select **ESP32-Display** — your me
 WiFiTransport     transport("your_ssid", "your_password");
 ESP32PhoneDisplay display(transport);
 
+volatile bool paintPending = false;
+
 void setup() {
-    transport.onDisplayAvailable([](bool available) {
-        if (available) {
-            display.begin(240, 320);
-            display.fillScreen(0x001F);   // blue
-            display.flush();
-        }
-    });
+    transport.onDisplayAvailable([](bool available) { if (available) paintPending = true; });
     transport.begin();
 }
 
-void loop() {}
+void loop() {
+    if (paintPending) {                    // never draw inside a callback
+        paintPending = false;
+        display.begin(240, 320);
+        display.fillScreen(0x001F);        // blue
+        display.flush();
+    }
+}
 ```
 
 ---
