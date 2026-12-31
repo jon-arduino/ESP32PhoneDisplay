@@ -1,5 +1,6 @@
 // ESP32PhoneDisplay.cpp
 #include "ESP32PhoneDisplay.h"
+#include <algorithm>
 #include "GraphicsProtocol.h"
 #include "Protocol.h"
 #include <string.h>
@@ -69,7 +70,8 @@ uint32_t ESP32PhoneDisplay::displayCaps()   const { return _transport.caps(); }
 
 void ESP32PhoneDisplay::sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen)
 {
-    if (unsupported(cmd, _transport)) return;
+    const bool targeted = _readTargeted && (cmd == GFX_CMD_READ_CHECKSUM || cmd == GFX_CMD_READ_PIXELS);
+    if (!targeted && unsupported(cmd, _transport)) return;     // one display's lack does not stop reading another
     if (frameTooBig(cmd, 4u + payloadLen)) return;
     const uint16_t len   = static_cast<uint16_t>(1 + payloadLen);
     const uint16_t total = static_cast<uint16_t>(3 + 1 + payloadLen);
@@ -953,6 +955,71 @@ void ESP32PhoneDisplay::pixelReply(uint8_t source, uint8_t cmd, const uint8_t *p
     if (r.got == r.total) { r.status = BC_PIXEL_OK; r.done = true; }
 }
 
+uint8_t ESP32PhoneDisplay::displays(GfxDisplayInfo *list, uint8_t max)
+{
+    GfxDisplayInfo d[GFX_MAX_DISPLAYS];
+    const uint8_t n = _transport.displays(d, GFX_MAX_DISPLAYS);
+    // Longest connected first; ids settle a tie, as they count up.
+    std::sort(d, d + n, [](const GfxDisplayInfo &a, const GfxDisplayInfo &b) {
+        return a.connectedMs != b.connectedMs ? a.connectedMs > b.connectedMs : a.id < b.id;
+    });
+    // Two transports can each have a "number 1" at one address: give the later one a free number.
+    bool shared[GFX_MAX_DISPLAYS] = {};
+    for (uint8_t i = 0; i < n; i++)
+        for (uint8_t k = 0; k < i; k++) {
+            if (strcmp(d[i].name, d[k].name)) continue;
+            shared[i] = shared[k] = true;
+            if (d[i].number == d[k].number) { d[i].number++; k = (uint8_t)-1; }   // look again
+        }
+    for (uint8_t i = 0; i < n; i++)
+        if (shared[i]) {
+            const size_t at = strlen(d[i].name);
+            snprintf(d[i].name + at, sizeof(d[i].name) - at, " (%u)", (unsigned)d[i].number);
+        }
+    const uint8_t out = n < max ? n : max;
+    for (uint8_t i = 0; i < out; i++) list[i] = d[i];
+    return out;
+}
+
+bool ESP32PhoneDisplay::setReadSource(uint32_t id)
+{
+    if (id) {
+        GfxDisplayInfo d[GFX_MAX_DISPLAYS];
+        const uint8_t n = displays(d, GFX_MAX_DISPLAYS);
+        uint8_t i = 0;
+        while (i < n && d[i].id != id) i++;
+        if (i == n) return false;
+    }
+    _readSource = id;
+    return true;
+}
+
+bool ESP32PhoneDisplay::chooseReader(const char *what, GfxDisplayInfo &chosen)
+{
+    GfxDisplayInfo d[GFX_MAX_DISPLAYS];
+    const uint8_t n = displays(d, GFX_MAX_DISPLAYS);
+    const uint32_t want = _captureSource ? _captureSource : _readSource;
+    if (want) {
+        for (uint8_t i = 0; i < n; i++) {
+            if (d[i].id != want) continue;
+            if (!d[i].canCapture) {
+                Serial.printf("[GFX] %s: display %u (%s) cannot be read\n", what, (unsigned)want, d[i].name);
+                return false;
+            }
+            chosen = d[i];
+            return true;
+        }
+        Serial.printf("[GFX] %s: display %u has disconnected\n", what, (unsigned)want);
+        return false;
+    }
+    for (int visible = 1; visible >= 0; visible--)
+        for (uint8_t i = 0; i < n; i++)
+            if (d[i].canCapture && (!visible || d[i].visible)) { chosen = d[i]; return true; }
+    if (!n && supports(GFX_CAP_READBACK)) { chosen = GfxDisplayInfo(); return true; }   // a transport that lists none
+    Serial.printf("[GFX] %s: the connected display has no pixel readback (update the app)\n", what);
+    return false;
+}
+
 bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, int16_t h,
                                  uint16_t *buf, uint32_t *crc, uint32_t timeoutMs)
 {
@@ -962,14 +1029,14 @@ bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, i
         Serial.printf("[GFX] %s: bad rectangle %d x %d or no buffer\n", what, (int)w, (int)h);
         return false;
     }
-    if (!supports(GFX_CAP_READBACK)) {
-        Serial.printf("[GFX] %s: the connected display has no pixel readback (update the app)\n", what);
-        return false;
-    }
     if (!_transport.canSend()) {
         Serial.printf("[GFX] %s: no display connected\n", what);
         return false;
     }
+    GfxDisplayInfo target;
+    if (!chooseReader(what, target)) return false;
+    _lastReadSource = target.id;
+    _transport.setReader(target.id);
     if (!_rdHooked) {
         _rdHooked = true;
         _transport.onPixelReply([this](uint8_t s, uint8_t c, const uint8_t *p, size_t n) { pixelReply(s, c, p, n); });
@@ -990,7 +1057,9 @@ bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, i
         _rd.lastMs = millis();
         req = GfxReadRectPayload{ _rdId, x, y, w, h };
     }
+    _readTargeted = target.id != 0;
     sendCommand(cmd, &req, sizeof(req));
+    _readTargeted = false;
     _transport.flush();
 
     // Wait for the answer.  The clock restarts with every part that arrives.
@@ -1035,12 +1104,13 @@ bool ESP32PhoneDisplay::readRect(uint8_t cmd, int16_t x, int16_t y, int16_t w, i
 //  Screen capture (text that extras/tools/capture2png.py turns into a PNG)
 // ─────────────────────────────────────────────────────────────────────────────
 //
-//   GFXCAP BEGIN 1 <label> <x> <y> <w> <h>
-//   GFXCAP R <row> <base64 of the row's RGB565 pixels, little-endian>     (h lines, row 0 first)
+//   GFXCAP BEGIN 2 <label> <x> <y> <w> <h>
+//   GFXCAP P <row> <pixel> <base64 of RGB565 pixels from there, little-endian>    (row 0 first)
 //   GFXCAP END <crc32, 8 hex digits> OK|CHANGED|FAILED
 //
-// The CRC is pixelChecksum() of the pixels printed.  Rows are numbered so the converter notices a
-// line that went missing on the Serial link.
+// The CRC is pixelChecksum() of the pixels printed.  A row is several short lines, so that each
+// fits the Serial transmit buffer (256 bytes on the S3's USB, 128 on a UART): a line is written
+// whole, once there is room for it.  Lines say where they go, so the converter notices a loss.
 
 static constexpr uint32_t CAP_BAND_BYTES = 4096;      // most RAM a capture uses for pixels
 
@@ -1056,33 +1126,70 @@ static void capLabel(char *dst, size_t n, const char *label)
     dst[i] = 0;
 }
 
-// Room for one row of w pixels as text.
-static size_t capRowSize(int16_t w) { return 24 + (((size_t)w * 2 + 2) / 3) * 4; }
+static constexpr int16_t CAP_PIECE  = 30;     // pixels on a line: at most about 100 characters
+static constexpr size_t  CAP_LINE   = 128;
+static constexpr uint32_t CAP_ROOM_MS = 200;  // longest wait for room before writing anyway
+static constexpr uint32_t CAP_SPARE_MS = 20;  // longest wait for room to spare as well
 
-// Prints one row as "GFXCAP R <row> <base64>\n" and adds its pixels to crc.  The row is built in
-// line (capRowSize(w) bytes) and written in one call: Serial keeps a call together, so what other
-// tasks print lands between rows, not inside one.
-static void capRow(Print &out, int32_t row, const uint16_t *px, int16_t w, uint32_t &crc, char *line)
+// Writes one line in one call, waiting first until the port says it has room for it, and if it can
+// for half the buffer besides, which is left for whatever else is printing.
+// A Print that never says (availableForWrite() 0) is simply written to.
+struct CapOut {
+    Print  &out;
+    bool    paced    = false;
+    int     size     = 0;                     // most room seen: the buffer's size
+    uint8_t timeouts = 0;                     // in a row; after 3 (nobody is reading) stop waiting
+
+    explicit CapOut(Print &o) : out(o) {}     // gnu++11 (Arduino-ESP32 2.x) needs it
+
+    void line(const char *s, size_t n)
+    {
+        if (timeouts < 3) {
+            int room = out.availableForWrite();
+            if (room > 0) paced = true;
+            if (paced) {
+                const uint32_t t0 = millis();
+                for (;;) {
+                    if (room > size) size = room;
+                    const uint32_t waited = millis() - t0;
+                    const int spare = std::min((int)n + size / 2, size);
+                    if (waited >= CAP_ROOM_MS || (room >= (int)n && (room >= spare || waited >= CAP_SPARE_MS))) break;
+                    delay(1);
+                    room = out.availableForWrite();
+                }
+                timeouts = room < (int)n ? timeouts + 1 : 0;
+            }
+        }
+        out.write((const uint8_t *)s, n);     // one call: other tasks' prints land between lines
+    }
+};
+
+// Prints one row as "GFXCAP P <row> <pixel> <base64>" lines and adds its pixels to crc.
+static void capRow(CapOut &to, int32_t row, const uint16_t *px, int16_t w, uint32_t &crc)
 {
     static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    size_t n = (size_t)snprintf(line, 24, "GFXCAP R %ld ", (long)row);
+    char line[CAP_LINE];
+    for (int16_t x = 0; x < w; x += CAP_PIECE) {
+        const uint16_t *p = px + x;
+        const int16_t count = (int16_t)std::min<int32_t>(CAP_PIECE, w - x);
+        size_t n = (size_t)snprintf(line, sizeof line, "GFXCAP P %ld %d ", (long)row, (int)x);
 
-    // Base64 of the row's bytes, 3 bytes -> 4 characters.
-    const uint32_t bytes = (uint32_t)w * 2;
-    auto byteAt = [&](uint32_t i) -> uint8_t { uint16_t v = px[i >> 1]; return (i & 1) ? (uint8_t)(v >> 8) : (uint8_t)(v & 0xFF); };
-    for (uint32_t i = 0; i < bytes; i += 3) {
-        uint32_t b0 = byteAt(i);
-        uint32_t b1 = (i + 1 < bytes) ? byteAt(i + 1) : 0;
-        uint32_t b2 = (i + 2 < bytes) ? byteAt(i + 2) : 0;
-        uint32_t v  = (b0 << 16) | (b1 << 8) | b2;
-        line[n++] = B64[(v >> 18) & 63];
-        line[n++] = B64[(v >> 12) & 63];
-        line[n++] = (i + 1 < bytes) ? B64[(v >> 6) & 63] : '=';
-        line[n++] = (i + 2 < bytes) ? B64[v & 63] : '=';
+        // Base64 of the pixels' bytes, 3 bytes -> 4 characters.
+        const uint32_t bytes = (uint32_t)count * 2;
+        auto byteAt = [&](uint32_t i) -> uint8_t { uint16_t v = p[i >> 1]; return (i & 1) ? (uint8_t)(v >> 8) : (uint8_t)(v & 0xFF); };
+        for (uint32_t i = 0; i < bytes; i += 3) {
+            uint32_t b0 = byteAt(i);
+            uint32_t b1 = (i + 1 < bytes) ? byteAt(i + 1) : 0;
+            uint32_t b2 = (i + 2 < bytes) ? byteAt(i + 2) : 0;
+            uint32_t v  = (b0 << 16) | (b1 << 8) | b2;
+            line[n++] = B64[(v >> 18) & 63];
+            line[n++] = B64[(v >> 12) & 63];
+            line[n++] = (i + 1 < bytes) ? B64[(v >> 6) & 63] : '=';
+            line[n++] = (i + 2 < bytes) ? B64[v & 63] : '=';
+        }
+        line[n++] = '\n';
+        to.line(line, n);
     }
-    line[n++] = '\n';
-    out.write((const uint8_t *)line, n);
-
     for (int16_t i = 0; i < w; i++) { crcAdd(crc, px[i] & 0xFF); crcAdd(crc, px[i] >> 8); }
 }
 
@@ -1094,22 +1201,23 @@ static bool capWrite(Print &out, const char *label, int16_t x, int16_t y, int16_
 {
     char name[33];
     capLabel(name, sizeof name, label);
-    out.printf("GFXCAP BEGIN 1 %s %d %d %d %d\n", name, (int)x, (int)y, (int)w, (int)h);
+    CapOut to(out);
+    char text[CAP_LINE];
+    to.line(text, (size_t)snprintf(text, sizeof text, "GFXCAP BEGIN 2 %s %d %d %d %d\n", name, (int)x, (int)y, (int)w, (int)h));
 
     int16_t band = (int16_t)std::max<int32_t>(1, std::min<int32_t>(h, (int32_t)(CAP_BAND_BYTES / 2 / (uint32_t)w)));
     uint16_t *buf = (uint16_t *)malloc((size_t)w * band * 2);
-    char     *line = (char *)malloc(capRowSize(w));
     uint32_t crc  = 0xFFFFFFFFu;
-    bool     ok   = buf != nullptr && line != nullptr;
+    bool     ok   = buf != nullptr;
     for (int16_t r = 0; ok && r < h; r += band) {
         int16_t rows = (int16_t)std::min<int32_t>(band, h - r);
         if (!fetch(y + r, rows, buf)) { ok = false; break; }
-        for (int16_t k = 0; k < rows; k++) capRow(out, r + k, buf + (size_t)k * w, w, crc, line);
+        for (int16_t k = 0; k < rows; k++) capRow(to, r + k, buf + (size_t)k * w, w, crc);
     }
     free(buf);
-    free(line);
     crc = ~crc;
-    out.printf("GFXCAP END %08lX %s\n", (unsigned long)crc, ok ? check(crc) : "FAILED");
+    const char *state = ok ? check(crc) : "FAILED";
+    to.line(text, (size_t)snprintf(text, sizeof text, "GFXCAP END %08lX %s\n", (unsigned long)crc, state));
     return ok;
 }
 
@@ -1123,32 +1231,28 @@ bool ESP32PhoneDisplay::captureScreen(Print &out, const char *label, int16_t x, 
                       (int)x, (int)y, (unsigned)width(), (unsigned)height());
         return false;
     }
-    if (!supports(GFX_CAP_READBACK) || !_transport.canSend()) {
-        uint32_t unused;
-        readChecksum(x, y, 1, 1, &unused, timeoutMs);    // fails at once and prints the reason
+    GfxDisplayInfo from;
+    if (!_transport.canSend() || !chooseReader("captureScreen", from)) {
+        if (!_transport.canSend()) Serial.println("[GFX] captureScreen: no display connected");
         return false;
     }
+    _captureSource = from.id;                            // one display for the whole picture
+    if (from.id)
+    {
+        const char *type = gfxDisplayTypeName(from.type);      // "web 192.168.1.28", or just "Bluetooth"
+        const bool named = strncmp(from.name, type, strlen(type)) != 0;
+        Serial.printf("[GFX] captureScreen: from display %u (%s%s%s)\n", (unsigned)from.id,
+                      named ? type : "", named ? " " : "", from.name);
+    }
     uint32_t t0 = millis();
-    int16_t  from = -1;                                 // source, and which display behind it
-    uint32_t reader = 0;
     bool ok = capWrite(out, label, x, y, w, h,
-        [&](int16_t yy, int16_t rows, uint16_t *buf) {
-            if (!readPixels(x, yy, w, rows, buf, timeoutMs)) return false;
-            int16_t s;
-            { std::lock_guard<std::mutex> g(_rdLock); s = _rd.source; }
-            const uint32_t id = _transport.readerId((uint8_t)s);
-            if (from < 0) { from = s; reader = id; }
-            else if (s == from && id != reader) {
-                Serial.println("[GFX] captureScreen: the display being read disconnected or was hidden");
-                return false;
-            }
-            return true;
-        },
+        [&](int16_t yy, int16_t rows, uint16_t *buf) { return readPixels(x, yy, w, rows, buf, timeoutMs); },
         [&](uint32_t crc) -> const char * {
             uint32_t now = 0;
             if (!readChecksum(x, y, w, h, &now, timeoutMs)) return "OK";   // could not check: keep what arrived
             return now == crc ? "OK" : "CHANGED";
         });
+    _captureSource = 0;
     Serial.printf("[GFX] captureScreen: %d x %d %s in %lu ms\n", (int)w, (int)h, ok ? "done" : "FAILED",
                   (unsigned long)(millis() - t0));
     return ok;

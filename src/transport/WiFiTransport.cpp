@@ -63,6 +63,7 @@ WiFiTransport::WiFiTransport(const char *ssid, const char *password,
       _mdnsHostname(mdnsHostname), _tcpPort(tcpPort),
       _deviceName(mdnsHostname)
 {
+    _solo.attach(_bc);
     _bc.onPong([this]() {
         _ping.onPongReceived();
     });
@@ -446,6 +447,7 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
     reset();   // clears _txBuf under mutex — safe against background task
     _ping.onConnected();
     _linkEpoch = _linkEpoch + 1;
+    _solo.connected(GfxDisplayType::WiFi, client->remoteIP().toString().c_str());
 
     Serial.printf("[WiFi] iPhone connected from %s\n",
                   client->remoteIP().toString().c_str());

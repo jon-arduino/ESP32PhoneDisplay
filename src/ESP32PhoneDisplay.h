@@ -204,6 +204,17 @@ public:
     static uint32_t pixelChecksum(const uint16_t *pixels, size_t count);
     static uint32_t pixelChecksum(GFXcanvas16 &canvas, int16_t x, int16_t y, int16_t w, int16_t h);
 
+    // ── Which displays are connected, and which one to read ───────────────────
+    // displays() fills list (up to max entries, longest connected first) and returns how many.
+    // setReadSource() picks the display that readPixels(), readChecksum() and captureScreen()
+    // read, by GfxDisplayInfo::id; 0 (the default) = the longest connected one that is showing and
+    // can be read.  It returns false, and changes nothing, if there is no such display.  A display
+    // that reconnects has a new id: a read from one that has gone fails.
+    uint8_t  displays(GfxDisplayInfo *list, uint8_t max);
+    bool     setReadSource(uint32_t id);
+    uint32_t readSource() const     { return _readSource; }
+    uint32_t lastReadSource() const { return _lastReadSource; }   // which one the last read used
+
     // ── Screen capture, for bug reports and docs ──────────────────────────────
     // captureScreen() reads the phone's picture (or a rectangle of it) and prints it to out,
     // usually Serial, as plain text lines that start with "GFXCAP".  Save the Serial output to a
@@ -285,6 +296,13 @@ private:
     std::mutex _askLock;
     uint8_t    _askId     = 0;
     bool       _askHooked = false;
+
+    uint32_t _readSource = 0;          // setReadSource()
+    uint32_t _lastReadSource = 0;
+    uint32_t _captureSource = 0;       // the choice held for the whole of a capture
+    bool     _readTargeted = false;    // the request in hand goes to a display known to answer it
+    // Chooses the display to read; false (with the reason on Serial) if there is none.
+    bool chooseReader(const char *what, GfxDisplayInfo &chosen);
 
     // Pixel readback in progress (see readPixels()).  Written by the receive task under _rdLock.
     struct ReadState {

@@ -147,6 +147,7 @@ void BleTransport::TxCharCB::onSubscribe(NimBLECharacteristic*,
 
     if (_owner->_notifySubscribed) {
         _owner->_linkEpoch = _owner->_linkEpoch + 1;
+        _owner->_solo.connected(GfxDisplayType::Ble, "Bluetooth");
         if (_owner->_onConnected) _owner->_onConnected();
     } else {
         if (_owner->_onDisconnected) _owner->_onDisconnected();
@@ -178,6 +179,7 @@ void BleTransport::RxCharCB::onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo
 
 BleTransport::BleTransport()
 {
+    _solo.attach(_bc);
     // No heap allocations here — constructor runs before FreeRTOS scheduler.
     // Stream buffer and semaphore are created in begin().
 }

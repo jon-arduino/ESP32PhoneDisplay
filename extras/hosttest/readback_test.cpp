@@ -14,6 +14,7 @@
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include "ESP32PhoneDisplay.h"
+#include "transport/MultiTransport.h"
 #include <vector>
 #include <string>
 #include <thread>
@@ -276,13 +277,15 @@ static void testCaptureScreen()
            out.s.size(), (unsigned)ph.pixelRequests, (unsigned)ph.maxRequestPixels, (unsigned)(millis() - t0));
     CHECK(ph.maxRequestPixels * 2 <= 4096, "a band of %u pixels is over 4 KB", (unsigned)ph.maxRequestPixels);
     auto L = linesOf(out.s);
-    CHECK(L.size() == 242, "expected BEGIN + 240 rows + END, got %zu lines", L.size());
-    CHECK(L.front() == "GFXCAP BEGIN 1 phone 0 0 320 240", "BEGIN line: %s", L.front().c_str());
+    CHECK(L.size() == 240 * 11 + 2, "expected BEGIN + 240 rows of 11 lines + END, got %zu lines", L.size());
+    CHECK(L.front() == "GFXCAP BEGIN 2 phone 0 0 320 240", "BEGIN line: %s", L.front().c_str());
     char end[64];
     snprintf(end, sizeof end, "GFXCAP END %08X OK", (unsigned)ESP32PhoneDisplay::pixelChecksum(want, 0, 0, 320, 240));
     CHECK(L.back() == end, "END line: %s, want %s", L.back().c_str(), end);
-    CHECK(L[1].rfind("GFXCAP R 0 ", 0) == 0 && L[240].rfind("GFXCAP R 239 ", 0) == 0, "rows not numbered 0..239");
-    CHECK(L[1].size() == strlen("GFXCAP R 0 ") + 856, "row 0 has %zu characters", L[1].size());
+    CHECK(L[1].rfind("GFXCAP P 0 0 ", 0) == 0 && L[240 * 11].rfind("GFXCAP P 239 300 ", 0) == 0, "rows not numbered 0..239");
+    size_t longest = 0;
+    for (auto &l : L) longest = std::max(longest, l.size() + 1);
+    CHECK(longest <= 110, "a line of %zu bytes may not fit a Serial buffer", longest);
     g_captures += out.s;
     writeRaw("build/phone.raw", want, 0, 0, 320, 240);
 
@@ -301,7 +304,7 @@ static void testCaptureScreen()
     StringPrint r;
     CHECK(d.captureScreen(r, "corner area!", 300, 5, 37, 11), "rectangle capture failed");
     auto R = linesOf(r.s);
-    CHECK(R.size() == 13 && R.front() == "GFXCAP BEGIN 1 corner_area_ 300 5 37 11", "rectangle BEGIN: %s", R.front().c_str());
+    CHECK(R.size() == 24 && R.front() == "GFXCAP BEGIN 2 corner_area_ 300 5 37 11", "rectangle BEGIN: %s", R.front().c_str());
     g_captures += r.s;
     writeRaw("build/corner_area_.raw", want, 300, 5, 37, 11);
 
@@ -313,7 +316,7 @@ static void testCaptureScreen()
     StringPrint rot;
     CHECK(d.captureScreen(rot, "rot1"), "rotated capture failed");
     auto RL = linesOf(rot.s);
-    CHECK(RL.size() == 322 && RL.front() == "GFXCAP BEGIN 1 rot1 0 0 240 320", "rotated BEGIN: %s", RL.front().c_str());
+    CHECK(RL.size() == 320 * 8 + 2 && RL.front() == "GFXCAP BEGIN 2 rot1 0 0 240 320", "rotated BEGIN: %s", RL.front().c_str());
     g_captures += rot.s;
     writeRaw("build/rot1.raw", want, 0, 0, 240, 320);
 }
@@ -339,13 +342,77 @@ static void testCaptureProblems()
     CHECK(!d.captureScreen(b, "failed", 0, 0, 0, 0, 150), "capture should fail when the phone stops");
     auto B = linesOf(b.s);
     CHECK(!B.empty() && B.back().find(" FAILED") != std::string::npos, "END should say FAILED");
-    CHECK(B.front() == "GFXCAP BEGIN 1 failed 0 0 100 50", "BEGIN: %s", B.front().c_str());
+    CHECK(B.front() == "GFXCAP BEGIN 2 failed 0 0 100 50", "BEGIN: %s", B.front().c_str());
     ph.stopAfter = -1;
     // Not added to g_captures: capture2png.py is checked on complete captures.
 
     StringPrint c;
     CHECK(!d.captureScreen(c, "empty", 200, 0), "a rectangle off the screen must fail");
     CHECK(c.s.empty(), "nothing should be printed for an empty rectangle");
+}
+
+// A port with a small transmit buffer: no line may be written before there is room for it.
+class SmallPort : public StringPrint
+{
+public:
+    size_t used = 0, overflows = 0;
+    int availableForWrite() override { used = used > 64 ? used - 64 : 0; return (int)(128 - used); }
+    size_t write(const uint8_t *b, size_t n) override
+    {
+        if (n > 128 - used) overflows++;
+        used = std::min<size_t>(128, used + n);
+        return StringPrint::write(b, n);
+    }
+};
+static void testCapturePacing()
+{
+    GFXcanvas16 c(100, 20);
+    SmallPort port;
+    ESP32PhoneDisplay::captureCanvas(port, c, "paced");
+    CHECK(port.overflows == 0, "%zu lines written without room", port.overflows);
+    CHECK(linesOf(port.s).size() == 20 * 4 + 2, "lines: %zu", linesOf(port.s).size());
+}
+
+// ...and with a buffer that has room for it, half is left for other printing.
+class RoomyPort : public StringPrint
+{
+public:
+    size_t used = 0, most = 0;
+    int availableForWrite() override { used = used > 32 ? used - 32 : 0; return (int)(512 - used); }
+    size_t write(const uint8_t *b, size_t n) override { used += n; most = std::max(most, used); return StringPrint::write(b, n); }
+};
+static void testCaptureHeadroom()
+{
+    GFXcanvas16 c(100, 20);
+    RoomyPort port;
+    ESP32PhoneDisplay::captureCanvas(port, c, "roomy");
+    CHECK(port.most <= 256, "the buffer was filled to %zu of 512", port.most);
+}
+
+// Two phones: displays(), setReadSource(), and the request reaching only the chosen one.
+static void testReadSource()
+{
+    FakePhone a, b;
+    MultiTransport multi;
+    CHECK(multi.add(a) && multi.add(b), "add");
+    ESP32PhoneDisplay d(multi);
+    d.begin(64, 64);
+    GfxDisplayInfo list[4];
+    CHECK(d.displays(list, 4) == 2 && list[0].id != list[1].id, "two displays");
+    CHECK(!strcmp(list[0].name, "display (1)") || !strcmp(list[0].name, "display (2)"), "shared name: %s", list[0].name);
+    uint32_t crc;
+    CHECK(d.readChecksum(0, 0, 8, 8, &crc), "default read");
+    CHECK(a.checksumRequests == 1 && b.checksumRequests == 0, "the default is the first, and only it is asked");
+    const uint32_t second = list[0].id == d.lastReadSource() ? list[1].id : list[0].id;
+    CHECK(d.setReadSource(second) && d.readSource() == second, "choose the second");
+    CHECK(d.readChecksum(0, 0, 8, 8, &crc), "read the chosen one");
+    CHECK(a.checksumRequests == 1 && b.checksumRequests == 1, "only the chosen one is asked: %u %u",
+          (unsigned)a.checksumRequests, (unsigned)b.checksumRequests);
+    CHECK(!d.setReadSource(9999) && d.readSource() == second, "no such display");
+    b.disconnect();
+    CHECK(!d.readChecksum(0, 0, 8, 8, &crc, 100), "a chosen display that has gone: no fallback");
+    CHECK(a.checksumRequests == 1, "and the other is not asked");
+    CHECK(d.setReadSource(0) && d.readChecksum(0, 0, 8, 8, &crc), "back to the default");
 }
 
 int main()
@@ -355,6 +422,9 @@ int main()
     testReadbackRefusals();
     testCaptureScreen();
     testCaptureProblems();
+    testReadSource();
+    testCapturePacing();
+    testCaptureHeadroom();
     if (!writeFile("build/captures.txt", "boot messages and other prints are skipped\n" + g_captures +
                                          "[GFX] trailing lines too\n")) {
         printf("  FAIL: cannot write build/captures.txt\n"); g_fail++;

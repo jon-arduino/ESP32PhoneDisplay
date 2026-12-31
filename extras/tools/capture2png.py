@@ -53,11 +53,32 @@ def write_png(path, width, height, rows, scale=1):
         f.write(png)
 
 
+PIECE = 30                  # pixels on a GFXCAP P line
+
+
 class Capture:
     def __init__(self, label, x, y, w, h):
         self.label, self.x, self.y, self.w, self.h = label, x, y, w, h
         self.rows = {}
+        self.parts = {}
         self.bad_rows = 0
+
+    def add_piece(self, n, x, b64):
+        """A part of row n, starting at pixel x (GFXCAP P)."""
+        try:
+            data = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError):
+            data = b""
+        # Every piece is full (30 pixels) but the last: anything shorter has lost bytes.
+        if not (0 <= n < self.h and 0 <= x < self.w) or len(data) != 2 * min(PIECE, self.w - x):
+            self.bad_rows += 1
+            return
+        row = self.parts.setdefault(n, {})
+        row[x] = data
+        if len(row) == (self.w + PIECE - 1) // PIECE:
+            whole = b"".join(row[k] for k in sorted(row))
+            if len(whole) == self.w * 2:
+                self.rows[n] = struct.unpack("<%dH" % self.w, whole)
 
     def add_row(self, n, b64):
         if not 0 <= n < self.h:
@@ -167,6 +188,11 @@ def main():
         elif cap and len(t) >= 4 and t[1] == "R":
             try:
                 cap.add_row(int(t[2]), t[3])
+            except ValueError:
+                cap.bad_rows += 1
+        elif cap and len(t) >= 5 and t[1] == "P":
+            try:
+                cap.add_piece(int(t[2]), int(t[3]), t[4])
             except ValueError:
                 cap.bad_rows += 1
         elif cap and len(t) >= 3 and t[1] == "END":

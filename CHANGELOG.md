@@ -6,9 +6,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- Screen readback (`readPixels`, `readChecksum`, `captureScreen`) works with browsers (ESP32WebDisplay): of several, the longest connected visible one answers, and a capture fails if that changes part way.
+- Screen readback (`readPixels`, `readChecksum`, `captureScreen`) works with browsers (ESP32WebDisplay).
+- `displays()` lists the connected displays and `setReadSource()` chooses which one is read. A readback request goes to that display only; with none chosen, the longest connected visible one. A capture reads one display throughout and fails if it disconnects.
 - Fix: with several browsers, a ping could be written inside a frame when one was behind.
-- Fix: a message printed by another task could break a row of a screen capture.
+- Fix: a message printed by another task could break a row of a screen capture, or cost it bytes on the S3's USB serial. Rows are now several short lines, each written when the port has room. Use the `capture2png.py` from the same version (capture format 2).
+- Fix: `displays()` showed a browser's capabilities as unknown; each browser is now asked.
 - Examples are grouped in folders by audience (start here, port a sketch, survive reconnects, showcase); test sketches moved to `extras/tests`. New example `Port_GraphicsTest`.
 - Removed examples `BLE_TouchPaint2` and `DualTransport_TouchPaint` (see `BLE_TouchPaint3`, `Multi_TouchPaint3`) and `BLE_protocol_diagnostic`. The `DualTransport` class stays.
 - Deprecated: `DualTransport` now gives a compiler warning; it will be removed in 2.0. Use `MultiTransport`.

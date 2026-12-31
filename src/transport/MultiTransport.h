@@ -126,6 +126,8 @@ public:
     {
         if (_local) return false;
         _local = &tft;
+        _localId = gfxNewDisplayId();
+        _localSince = millis();
         _e[LOCAL].t         = nullptr;
         _e[LOCAL].connected = true;
         _e[LOCAL].available = true;
@@ -234,7 +236,9 @@ public:
             return;
         }
         sendQueries();                              // before the frame (and so before any repaint)
+        const bool read = gfxIsReadRequest(data, len);
         for (uint8_t i = 0; i < _n; i++) {
+            if (read && _readEntry >= 0 && i != _readEntry) continue;
             GraphicsTransport *t = _e[i].t;
             if (!t->canSend()) {
                 if (t->keepsHistory()) t->send(data, len);   // no display: record only, never waits
@@ -306,7 +310,47 @@ public:
     // takes the first display that answers a request and ignores the others.  The attached TFT
     // cannot be read back.
     void onPixelReply(PixelReplyFn cb) override { _onPixel = cb; }
-    uint32_t readerId(uint8_t source) const override { return source < _n ? _e[source].t->readerId(0) : 0; }
+    // Every entry's displays, then the attached TFT.
+    uint8_t displays(GfxDisplayInfo *list, uint8_t max) override
+    {
+        uint8_t n = 0;
+        const int owner = _input.owner(millis());
+        for (uint8_t i = 0; i < _n; i++) {
+            const uint8_t k = _e[i].t->displays(list + n, max - n);
+            for (uint8_t j = n; j < n + k; j++) {
+                GfxDisplayInfo &d = list[j];
+                d.hasInput = d.hasInput && owner == i;
+                if (d.caps == GFX_CAPS_UNKNOWN && _e[i].known) {
+                    d.caps = _e[i].caps;
+                    d.protocol = _e[i].level;
+                    d.canCapture = (d.caps & GFX_CAP_READBACK) != 0;
+                }
+            }
+            n += k;
+        }
+        if (_local && n < max) {
+            GfxDisplayInfo d;
+            d.id = _localId;
+            d.type = GfxDisplayType::Tft;
+            strncpy(d.name, "TFT", sizeof(d.name) - 1);
+            d.connectedMs = millis() - _localSince;
+            d.hasInput = owner == LOCAL;
+            d.canCapture = false;                 // the library only draws to it
+            list[n++] = d;
+        }
+        return n;
+    }
+    // A read request then goes only to the entry that has this display.
+    void setReader(uint32_t id) override
+    {
+        _readEntry = -1;
+        GfxDisplayInfo d[GFX_MAX_DISPLAYS];
+        for (uint8_t i = 0; id && i < _n; i++) {
+            const uint8_t k = _e[i].t->displays(d, GFX_MAX_DISPLAYS);
+            for (uint8_t j = 0; j < k; j++) if (d[j].id == id) _readEntry = i;
+        }
+        for (uint8_t i = 0; i < _n; i++) _e[i].t->setReader(_readEntry == i ? id : 0);
+    }
 
     // Font cache answers from every display, tagged with the entry number.
     void onFontReply(FontReplyFn cb) override { _onFontReply = cb; }
@@ -493,6 +537,8 @@ private:
     Entry    _e[MAX_ENTRIES + 1];
     uint8_t  _n = 0;
     Adafruit_GFX *_local = nullptr;
+    uint32_t _localId = 0, _localSince = 0;
+    int8_t   _readEntry = -1;                           // where read requests go, -1 = everywhere
     std::function<bool(int16_t &, int16_t &)> _localTouch;
     uint16_t _localMoveMs = 30;
     bool     _lDown = false;
