@@ -198,7 +198,8 @@ private:
     void sweepChart()
     {
         const int left  = head == 0 ? CHART_X - 1 : CHART_X + head * STEP + 1;
-        const int right = min(CHART_X + (head + GAP) * STEP + 1, CHART_X + CHART_W + 1);
+        // The line's last point reaches one column past the chart, so the gap does too at that end.
+        const int right = head + GAP >= SAMPLES - 1 ? CHART_X + CHART_W + 2 : CHART_X + (head + GAP) * STEP + 1;
         if (right > left) {
             d.fillRect(px(left), px(CHART_Y - 1), px(right - left), px(CHART_H + 2), BG);
             const int from = max(left, (int)CHART_X), to = min(right, CHART_X + CHART_W);
