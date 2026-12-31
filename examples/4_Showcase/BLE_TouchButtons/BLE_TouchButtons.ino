@@ -6,15 +6,13 @@
 // Shows three colour buttons on the iPhone display. Tap a button to activate
 // it. Toolbar buttons T1 and T2 update the status area when pressed.
 //
-// Demonstrates a simple connection model suited to apps where the display
-// is self-managing — buttons are always redrawn from current state when
-// touched, so no redraw is needed on reconnect. Drawing simply resumes
-// when the link comes back up.
+// Demonstrates a simple connection model: the screen is nothing but the buttons
+// and a status line, so after a reconnect the sketch just sets it up again.
 //
 // Connection handling:
 //   onDisplayAvailable — primary signal. Pauses interaction when display goes
-//     offline. Resumes when back. No redraw triggered.
-//   onConnected/onDisconnected — transport-level fallback.
+//     offline. Resumes when back.
+//   onDisconnected — the next connection starts blank, so the session is set up again.
 //   onRedrawRequest — fires when app returns from background. Triggers a
 //     full button redraw to rebuild any content iOS may have cleared.
 //

@@ -67,7 +67,7 @@ const char *WIFI_SSID = "YOUR_SSID";
 const char *WIFI_PASS = "YOUR_PASSWORD";
 
 // ── Test controls ─────────────────────────────────────────────────────────────
-#define TEST_BUTTON_PIN  0     // Heltec WiFi LoRa 32 V3 "PRG" button.  -1 = console only.
+#define TEST_BUTTON_PIN  0     // the BOOT ("PRG") button.  -1 = console only.
 
 // ── Objects ───────────────────────────────────────────────────────────────────
 WiFiTransport     transport(WIFI_SSID, WIFI_PASS);

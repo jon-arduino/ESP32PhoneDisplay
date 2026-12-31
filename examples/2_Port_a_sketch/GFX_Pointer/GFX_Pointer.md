@@ -79,7 +79,7 @@ Adafruit_GFX's non-virtual base. A single button with a label can generate
 200+ BLE commands where native would send ~10.
 
 Only use compat where the `Adafruit_GFX*` pointer is actually required.
-Use native everywhere else. See [docs/porting.md](../../docs/porting.md)
+Use native everywhere else. See [docs/porting.md](../../../docs/porting.md)
 for the full performance analysis.
 
 ## What this example shows
@@ -98,5 +98,5 @@ in the BLE stream naturally.
 
 - `BLE_TouchButtons` — full working example of the dual-object pattern
   with `Adafruit_GFX_Button`, including performance comparison
-- [docs/porting.md](../../docs/porting.md) — when compat overhead matters,
+- [docs/porting.md](../../../docs/porting.md) — when compat overhead matters,
   packet analysis, dual-object pattern explained

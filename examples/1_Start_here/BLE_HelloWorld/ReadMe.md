@@ -1,11 +1,7 @@
 # BLE_HelloWorld
 
 A minimal ESP32PhoneDisplay sketch — good starting point for new projects.
-Draws a screen on the iPhone over BLE, handles connect/reconnect cleanly,
-and handles reconnect cleanly.
-
-For a detailed walkthrough of all connection callbacks and protocol
-diagnostics, see **BLE_HelloWorld_Debug**.
+Draws a screen on the iPhone over BLE and handles connect and reconnect cleanly.
 
 ## What this example demonstrates
 
@@ -27,7 +23,7 @@ diagnostics, see **BLE_HelloWorld_Debug**.
 ## How to run
 
 1. Flash to your ESP32
-2. Open the RemoteGraphics app → **Bluetooth** → connect
+2. Open the RemoteGFX app → **Bluetooth** → connect
 3. Screen draws automatically. Switch apps and return — screen redraws cleanly.
 4. Disconnect and reconnect — screen redraws cleanly.
 
@@ -70,7 +66,7 @@ BLE reconnect:
   → drawScreen() called, begin()/setTitle() re-sent (_displayReset=true)
 ```
 
-For full details see [docs/transport.md](../../docs/transport.md).
+For full details see [docs/transport.md](../../../docs/transport.md).
 
 ## Porting from Adafruit_GFX
 
@@ -86,7 +82,7 @@ For full details see [docs/transport.md](../../docs/transport.md).
 | `fillRect / drawCircle / print / ...`     | **identical — no changes needed**        |
 
 Lines that differ are marked `// #Ported:` in the source. See
-[docs/porting.md](../../docs/porting.md) for the full porting guide.
+[docs/porting.md](../../../docs/porting.md) for the full porting guide.
 
 ## Driving a local display alongside the iPhone
 
@@ -107,8 +103,7 @@ void drawScreen() {
 
 ## See also
 
-- `BLE_HelloWorld_Debug` — full callback diagnostics and protocol testing
 - `BLE_Telemetry` — live updating data, partial redraw pattern
 - `BLE_TouchButtons` — toolbar buttons and touch input
-- [docs/transport.md](../../docs/transport.md) — transport architecture and callbacks
-- [docs/porting.md](../../docs/porting.md) — porting guide from Adafruit_GFX
+- [docs/transport.md](../../../docs/transport.md) — transport architecture and callbacks
+- [docs/porting.md](../../../docs/porting.md) — porting guide from Adafruit_GFX

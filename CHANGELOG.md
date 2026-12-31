@@ -6,45 +6,34 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- `GfxLog`: the outgoing buffer and its history, split out of `GfxClients` so that several sets of clients can share one (8 readers).
-- `MultiTransport` offers its transports one shared log (`GraphicsTransport::shareLog`): each frame is written once, and a display joining one of them is painted from the history without the sketch redrawing the others. `WiFiTransport` takes it up, as does the browser transport of ESP32WebDisplay from the same version.
-- `WiFiTransport` uses the same client code as browsers: a phone that connects or reconnects is painted from the history, also with what was drawn while no phone was there. Its buffer is 8 KB, or 16 KB with PSRAM (was 4 KB; `setBufferSize()`), `flush()` waits, for phones and browsers alike, until the fastest display has been handed what was drawn (browsers did not wait before). A display that takes nothing for 10 s is dropped (WiFi phones: was 5 s). Called from inside a callback, `flush()` sends what it can and does not wait. Up to four phones show the same picture (was one, newest wins); the sketch hears `onConnected` for the first and `onDisconnected` when the last one leaves.
-- Screen readback (`readPixels`, `readChecksum`, `captureScreen`) works with browsers (ESP32WebDisplay).
-- `displays()` lists the connected displays and `setReadSource()` chooses which one is read. A readback request goes to that display only; with none chosen, the longest connected visible one. A capture reads one display throughout and fails if it disconnects.
-- Fix: with several browsers, a ping could be written inside a frame when one was behind.
-- Fix: a message printed by another task could break a row of a screen capture, or cost it bytes on the S3's USB serial. Rows are now several short lines, each written when the port has room. Use the `capture2png.py` from the same version (capture format 2).
-- Fix: `displays()` showed a browser's capabilities as unknown; each browser is now asked.
-- Examples are grouped in folders by audience (start here, port a sketch, survive reconnects, showcase); test sketches moved to `extras/tests`. New example `Port_GraphicsTest`.
-- Removed examples `BLE_TouchPaint2` and `DualTransport_TouchPaint` (see `BLE_TouchPaint3`, `Multi_TouchPaint3`) and `BLE_protocol_diagnostic`. The `DualTransport` class stays.
-- Deprecated: `DualTransport` now gives a compiler warning; it will be removed in 2.0. Use `MultiTransport`.
-- Docs: the `DualTransport` include is `<transport/DualTransport.h>`.
-- Fix: `WiFiTransport.h` included `PingPong.h`, but the file is `Pingpong.h`; this fails to build where file names are case-sensitive (Linux).
-
-Several displays on a plain ESP32 (no PSRAM): short of memory, `GfxClients` takes a smaller buffer, and asks the sketch to repaint for a newcomer instead of painting it from the history (and does the same for a font it cannot keep a copy of), where it would have restarted the board. Output goes out in 2 KB pieces, only when there is memory to send one; a further client is refused when memory is too low to take it.
-
-Input switches to another display after 2 s without input (was 5 s); a finger held down still keeps it for 10 s.
-
-`GfxClients`: everything a transport needs to serve several displays at once (shared buffer, join paint, slow or silent clients, input). `GfxInputOwner`: the rule for who has touch and keys, used by it and by `MultiTransport`.
-
-`MultiTransport`: a finger the input owner holds still for 10 s no longer has its stroke ended and restarted by its own next move.
-
-`GfxSharedBuffer`: one outgoing ring that several displays can read, for more than one browser at once (in progress).
-
-`GfxHistory`: what a display that joins late needs to be painted (in progress).
-
-`esp.py test ble` and `test all` take `--device` to run the app on a connected iPhone or iPad.
-
-`BLE_SelfTest` over WiFi waits 5 seconds after the app connects before it starts.
-
 ### Added
-- `extras/tools/esp.py`: build, flash, monitor and test any example, with the board detected from the chip on USB (`boards.json`). `run` and `build` without a name show a menu of examples. `test all` runs every hands-free test. See `extras/tools/README.md`.
+- Several displays per transport: up to four phones over WiFi show the same picture (and up to four browsers with ESP32WebDisplay). One that connects or reconnects is painted from what was drawn since the last `fillScreen()`, without the sketch redrawing the others. `onConnected` is for the first, `onDisconnected` for the last to leave.
+- In a `MultiTransport`, WiFi phones and browsers share one buffer: each frame is written once.
+- `displays()` lists the connected displays and `setReadSource()` chooses which one a readback reads; with none chosen, the longest connected visible one. A capture reads one display throughout and fails if it disconnects. Readback also works with browsers.
+- For transport writers: `GfxClients`, `GfxSharedBuffer`, `GfxHistory`, `GfxLog` and `GfxInputOwner`.
+- Example `Port_GraphicsTest` (Adafruit's `graphicstest`) and example `WiFi_DemoReel`: ports of `Breakout2`, `graphicstest`, TFT_eSPI clock and meters, plus the Mandelbrot set, with Next and Hold toolbar buttons. WiFi details go in a `secrets.h` that git ignores.
+- `extras/tools/esp.py`: build, flash, monitor and test any example, with the board detected from the chip on USB (`boards.json`). See `extras/tools/README.md`.
 - `BLE_SelfTest` can run over WiFi (`SELFTEST_WIFI`).
-- Example `WiFi_DemoReel`: ports of `Breakout2`, Adafruit `graphicstest`, TFT_eSPI clock and meters, plus the Mandelbrot set, over WiFi, with Next and Hold toolbar buttons. WiFi details go in a `secrets.h` that git ignores.
-- `docs/adafruit-gfx-compatibility.md`: which Adafruit_GFX functions work, which are missing, what differs, and the known problems in 1.3. `docs/plans/FullGfxPlan.md`: the plan for full compatibility in 1.4.
+- `docs/adafruit-gfx-compatibility.md`: which Adafruit_GFX functions work, which are missing, what differs, and the known problems.
+
+### Changed
+- `WiFiTransport`: the buffer is 8 KB, or 16 KB with PSRAM (was 4 KB; `setBufferSize()`). `flush()` returns when the fastest display has been handed what was drawn. A display that takes nothing for 10 s is dropped (was 5 s). Called from inside a callback, `flush()` sends what it can and does not wait. A buffer smaller than asked for, for want of memory, is reported on `Serial`.
+- On a board short of memory, a smaller buffer is used and a newcomer may be given a repaint instead of the history; a further display is refused when memory is too low.
+- Input passes to another display after 2 s without input (was 5 s); a finger held down keeps it for 10 s.
+- Examples are grouped in folders by audience; test sketches moved to `extras/tests`.
+
+### Deprecated
+- `DualTransport` now gives a compiler warning and will be removed in 2.0. Use `MultiTransport`.
+
+### Removed
+- Examples `BLE_TouchPaint2` and `DualTransport_TouchPaint` (see `BLE_TouchPaint3`, `Multi_TouchPaint3`) and `BLE_protocol_diagnostic`. The `DualTransport` class stays.
 
 ### Fixed
+- `WiFiTransport.h` included `PingPong.h` for a file named `Pingpong.h`, which failed to build where file names are case-sensitive (Linux).
+- A message printed by another task could break a row of a screen capture, or cost it bytes on the S3's USB serial. Use the `capture2png.py` from the same version (capture format 2).
+- `MultiTransport`: a finger held still by the input owner for 10 s no longer has its stroke ended and restarted by its next move.
 - `extras/hosttest`: `make test` failed on the first run of a fresh clone.
-- Docs: the README listed `clear()`, which no longer exists, and said the web page does not draw fonts; `docs/porting.md` said the API is identical to Adafruit_GFX and had a landscape example with width and height swapped.
+- Docs: several statements about reconnects, slow displays and the app were out of date; broken links in the example readmes; `clear()`, which no longer exists, was listed.
 
 ## [1.3.0] - 2026-12-22
 

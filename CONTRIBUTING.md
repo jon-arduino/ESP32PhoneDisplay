@@ -6,7 +6,7 @@ Please include:
 - ESP32 board and Arduino core version
 - NimBLE-Arduino version
 - iOS app version
-- Transport used (BLE / WiFi / Dual)
+- Transport used (BLE / WiFi / web / Multi)
 - Minimal sketch that reproduces the issue
 - Serial output if relevant
 
@@ -32,7 +32,8 @@ void send(const uint8_t *data, uint16_t len) override;
 bool canSend() const override;
 ```
 
-Optionally implement `flush()`, `reset()`, and `onTouch()`. See `examples/4_Showcase/CustomTransport` for a complete example.
+Optionally implement `flush()`, `reset()`, and `onTouch()`. For a channel that several displays can
+connect to, build on `GfxClientTransport`, as `WiFiTransport` does. See `examples/4_Showcase/CustomTransport` for a complete example.
 
 ### Protocol
 

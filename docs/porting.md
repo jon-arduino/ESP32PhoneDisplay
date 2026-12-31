@@ -274,7 +274,7 @@ display.begin(240, 320);
 display.setRotation(1);    // now 320 wide, 240 tall
 ```
 
-`ESP32PhoneDisplay_Compat` cannot rotate the display in 1.3; give its constructor a
+`ESP32PhoneDisplay_Compat` cannot rotate the display yet; give its constructor a
 landscape size instead.
 
 ### flush()
@@ -506,6 +506,7 @@ why queue draining and batched flush are inseparable for low-latency drawing.
 
 ---
 
+## Troubleshooting
 
 **Display is blank after porting:**
 Make sure you call `transport.begin()` and wait for `isConnected()` before

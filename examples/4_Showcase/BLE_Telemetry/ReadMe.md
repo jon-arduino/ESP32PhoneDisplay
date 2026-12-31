@@ -27,7 +27,7 @@ every second using an efficient partial-redraw pattern.
 1. Replace `readTemperature()`, `readHumidity()`, `readPressure()`,
    `readBattery()` with your actual sensor code
 2. Flash to your ESP32
-3. Open RemoteGraphics → **Bluetooth** → connect
+3. Open RemoteGFX → **Bluetooth** → connect
 4. Values update every second automatically
 5. Switch apps and return — layout redraws, updates resume
 6. Disconnect and reconnect — full session rebuilt, updates resume
@@ -65,13 +65,13 @@ Value updates resume immediately after.
 ## Porting from Adafruit_GFX
 
 All drawing calls are identical. Lines that differ are marked `// #Ported:`
-in the source. See [docs/porting.md](../../docs/porting.md) for the full
+in the source. See [docs/porting.md](../../../docs/porting.md) for the full
 porting guide.
 
 ## See also
 
 - `BLE_HelloWorld` — connection handling and callbacks explained
 - `BLE_TouchButtons` — toolbar buttons and touch input
-- [docs/transport.md](../../docs/transport.md) — transport architecture,
+- [docs/transport.md](../../../docs/transport.md) — transport architecture,
   `onDisplayAvailable`, auto-flush
-- [docs/porting.md](../../docs/porting.md) — porting from Adafruit_GFX
+- [docs/porting.md](../../../docs/porting.md) — porting from Adafruit_GFX

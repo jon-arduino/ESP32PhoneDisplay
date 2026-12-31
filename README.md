@@ -1,8 +1,8 @@
 # ESP32PhoneDisplay
 
-Use an iPhone as a wireless display for your ESP32 project. Draw graphics, receive touch input, and build interactive UIs — all over BLE or WiFi, with no hardware display required.
+Use an iPhone or iPad as a wireless display for your ESP32 project. Draw graphics, receive touch input, and build interactive UIs — all over BLE or WiFi, with no hardware display required.
 
-The library speaks directly to the **RemoteGraphics iOS app** (coming soon to the App Store). The ESP32 sends compact binary drawing commands; the iPhone renders them full-screen in real time.
+The library speaks directly to the **RemoteGFX** app, [free on the App Store](https://apps.apple.com/app/remotegfx/id6777516724). The ESP32 sends compact binary drawing commands; the app renders them full-screen in real time.
 
 **No app needed to start:** with the add-on library [ESP32WebDisplay](https://github.com/jon-arduino/ESP32WebDisplay), the ESP32 serves a web page that shows the same graphics and sends touch back. Open it in the browser of any phone, tablet or computer on the same WiFi network.
 
@@ -24,8 +24,8 @@ The library speaks directly to the **RemoteGraphics iOS app** (coming soon to th
 ## Requirements
 
 ### Hardware
-- ESP32 or ESP32-S3 (tested on Heltec WiFi LoRa 32 V3)
-- A display: an iPhone running the RemoteGraphics iOS app (coming soon), or any web browser with [ESP32WebDisplay](https://github.com/jon-arduino/ESP32WebDisplay)
+- ESP32 or ESP32-S3 (tested on ESP32-S3 DevKitC, ESP32 DevKit V1 and Heltec WiFi LoRa 32 V3)
+- A display: an iPhone or iPad running [RemoteGFX](https://apps.apple.com/app/remotegfx/id6777516724) (iOS 18.6 or later), or any web browser with [ESP32WebDisplay](https://github.com/jon-arduino/ESP32WebDisplay)
 
 ### Arduino Libraries
 - [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) — for `BleTransport` and `DualTransport`
@@ -65,7 +65,7 @@ void setup() {
 void loop() {}
 ```
 
-Open the RemoteGraphics app on your iPhone, tap **BLE**, select **ESP32-Display** — your message appears instantly.
+Open RemoteGFX on your iPhone, tap **BLE**, select **ESP32-Display** — your message appears instantly.
 
 ### WiFi Example
 
@@ -364,6 +364,15 @@ void begin();
 void setSoftAP(const char *apSsid, const char *apPassword,
                uint32_t staTimeoutMs = 15000);
 
+// Transmit buffer: call before begin(). See "Buffer size" below.
+void setBufferSize(size_t bytes);
+
+// Name on the network (name.local): call before begin()
+void setDeviceName(const char *name);
+
+// Ping interval and how long a silent phone is kept (default 3000, 9000)
+void setHeartbeat(uint32_t pingIntervalMs, uint32_t pongTimeoutMs);
+
 // Callbacks
 void onConnected(std::function<void()> cb);
 void onDisconnected(std::function<void()> cb);
@@ -433,8 +442,9 @@ void setup() {
 }
 ```
 
-- **Joins and leaves:** `onDisplayAvailable(true)` fires whenever any display joins, so the sketch repaints and the repaint goes to all displays. `false` fires only when the last display leaves.
-- **Slow displays:** the sketch is throttled to the slowest display; a display that accepts no data for 2 s (`setStallTimeoutMs()`) is disconnected and the others carry on.
+- **Joins and leaves:** `onDisplayAvailable(true)` fires when a BLE or custom display joins, and when the first WiFi phone or browser does, so the sketch repaints and the repaint goes to all displays. Further phones and browsers are painted from the buffer and the sketch hears nothing, unless the buffer no longer holds the picture. `false` fires only when the last display leaves.
+- **Slow displays:** WiFi phones and browsers read one shared buffer: `flush()` returns as soon as the fastest of them has been handed the frame, and one that takes nothing for 10 s is disconnected. A BLE or custom transport throttles the sketch to its own speed, and is disconnected after accepting no data for 2 s (`setStallTimeoutMs()`).
+- **Memory:** see [Buffer size](#buffer-size) for the buffer the displays read from.
 - **Input owner:** one display owns touch and keys. Input from the others is ignored (never queued). After the owner has been silent for 2 s (`setInputIdleMs()`) and has no finger down, the first display to touch becomes the owner. `inputOwner()` tells who.
 - **Real TFT:** `transport.add(tft)` takes any `Adafruit_GFX` display. Every drawing call is also made on it directly, as a plain Adafruit_GFX call; nothing is encoded or buffered for it. It is always there (`onDisplayAvailable(false)` never fires) and one TFT can be attached. Its touch panel: `transport.setLocalTouch(reader)`, polled by `RemoteTouchScreen`, same owner rule. `transport.localKey(k)` for a board button. Set the TFT up yourself and pass its size to `display.begin(w, h)`.
 - **Display features:** the library asks each display what it supports (`GFX_CMD_VERSION_QUERY`); a display that does not answer is treated as protocol 1.0 with the baseline features. `transport.protocolLevel()` and `transport.caps()` give the common set.
@@ -593,12 +603,16 @@ public:
 
 ## Connection loss and reconnect
 
-The phone is only a display. The ESP32 is always the master and the phone keeps no state for you:
+The ESP32 is always the master. The app clears its screen on every new connection, with touch off.
 
-1. Every time the phone (re)connects it starts from a **blank display with touch off**.
-2. The library reports `onConnected` / `onDisconnected` / `onDisplayAvailable(bool)` and stores nothing.
-3. Your sketch keeps its own model of what is on screen and **repaints it** in `onDisplayAvailable(true)`.
-4. `ts.begin(...)` (which sends TOUCH_BEGIN) comes **last** in the repaint. The phone ignores touch until it arrives, so it doubles as the "display is current, send touch" handshake.
+- **Over WiFi and web**, the library keeps what was drawn since the last `fillScreen()` or
+  `begin()` and replays it to a display that connects, while it fits the [buffer](#buffer-size).
+- **Over BLE**, nothing is replayed. The sketch has to draw the screen again.
+
+So a sketch that should work over any transport, however long it has been running, keeps its own
+model of what is on screen and repaints it in `onDisplayAvailable(true)`. `ts.begin(...)` (which
+sends TOUCH_BEGIN) comes **last** in the repaint. The app ignores touch until it arrives, so it
+doubles as the "display is current, send touch" handshake.
 
 ```cpp
 volatile bool paintPending = false;
@@ -620,11 +634,11 @@ void paintAll() {
 
 See `BLE_TouchPaint3` / `WiFi_TouchPaint3`: a dot ring buffer, one `paintAll()` used for both the first draw and every restore.
 
-**Out of range.** BLE: the app reconnects by itself when the ESP32 advertises again (supervision timeout 2 s). WiFi: the connection is dropped after the ping timeout (9 s) or a stalled send (5 s) and the app reconnects. Either way the sequence above runs again, so a sketch that repaints in `onDisplayAvailable` needs no other code.
+**Out of range.** BLE: the app reconnects by itself when the ESP32 advertises again (supervision timeout 2 s). WiFi and web: a display is dropped after 9 s without a sound from it, or 10 s without taking data, and reconnects by itself. A sketch that repaints in `onDisplayAvailable` needs no other code.
 
 **Reference examples.** [`Web_Meter`](https://github.com/jon-arduino/ESP32WebDisplay/blob/main/examples/3_Survive_reconnect/Web_Meter/Web_Meter.ino) (simple) and [`Web_Breakout`](https://github.com/jon-arduino/ESP32WebDisplay/blob/main/examples/3_Survive_reconnect/Web_Breakout/Web_Breakout.ino) (a game) show how to structure a sketch so that it can repaint: state in variables, one function that draws the whole screen, and a flag set by the callbacks. They use a browser as the display, but the pattern is the same over BLE and WiFi.
 
-**Testing without walking away.** `transport.dropLink(holdOffMs)` closes the link now and, for `holdOffMs`, keeps the phone from reconnecting (BLE: stops advertising; WiFi: refuses connections). The TouchPaint3 examples call it from Serial (`d` = now, `D` = 6 s, `L` = 20 s) and the PRG button.
+**Testing without walking away.** `transport.dropLink(holdOffMs)` closes the link now and, for `holdOffMs`, keeps the phone from reconnecting (BLE: stops advertising; WiFi and web: refuses connections). The TouchPaint3 examples call it from Serial (`d` = now, `D` = 6 s, `L` = 20 s) and the PRG button.
 
 **Frame size.** A single protocol frame is at most 4096 bytes including its header (`GFX_MAX_FRAME_BYTES`). `drawBitmap` / `drawRGBBitmap` split large images into strips automatically; a command that would exceed the limit is dropped with a `[GFX]` warning.
 
@@ -753,7 +767,11 @@ public. See [extras/tools/README.md](extras/tools/README.md).
 
 ## Installation
 
-### PlatformIO (recommended)
+### Arduino IDE
+
+Library Manager: search for **ESP32PhoneDisplay** and install it with its dependencies.
+
+### PlatformIO
 
 Add to `platformio.ini`:
 
@@ -762,23 +780,18 @@ lib_deps =
     h2zero/NimBLE-Arduino @ ^2.0.0
     ESP32Async/AsyncTCP @ ^3.3.8
     adafruit/Adafruit GFX Library @ ^1.11.0
-    # ESP32PhoneDisplay from local path or GitHub
+    https://github.com/jon-arduino/ESP32PhoneDisplay.git
 ```
-
-### Arduino IDE
-
-1. Download this repository as a ZIP
-2. Sketch → Include Library → Add .ZIP Library
-3. Install `NimBLE-Arduino`, `AsyncTCP`, and `Adafruit GFX Library` from Library Manager
 
 ---
 
 ## iOS App
 
-**RemoteGraphics** is coming soon to the App Store. Until then, use a web browser as the display (see the top of this page). The app supports:
+**RemoteGFX** for iPhone and iPad is [free on the App Store](https://apps.apple.com/app/remotegfx/id6777516724). Its built-in Graphics Demo
+runs without any hardware. The app supports:
 
-- BLE connection — tap BLE, select your device
-- WiFi connection — tap WiFi, enter hostname or IP
+- BLE connection — tap Bluetooth, select your device
+- WiFi connection — tap Wi-Fi and select your device (found by name on your network)
 - Up to two toolbar buttons (`setButton1/2`) — presses arrive as `onKey` callbacks in your sketch
 - Full-screen touch — coordinates mapped to virtual display space
 - Auto-reconnect
@@ -795,10 +808,12 @@ sketch (loop, core 1)
     │
     ├── GraphicsTransport (abstract)
     │       ├── BleTransport    → NimBLE notifications (core 0 drain task)
-    │       ├── WiFiTransport   → AsyncTCP writes (core 0 background task)
+    │       ├── GfxClientTransport → shared by the two below: buffer, replay, up to four displays
+    │       │       ├── WiFiTransport → AsyncTCP writes (core 0 background task)
+    │       │       └── WebTransport  → WebSocket and web page (ESP32WebDisplay)
     │       ├── DualTransport   → wraps both, active one receives sends (deprecated)
     │       └── MultiTransport  → up to 4 transports at once, plus a real TFT that gets plain
-    │                           Adafruit_GFX calls; throttles to the slowest, owns the input rule
+    │                           Adafruit_GFX calls; owns the input rule
     │
     └── RemoteTouchScreen
             registers onTouch callback with transport
@@ -810,7 +825,7 @@ Back-channel (iPhone → ESP32) carries:
 - Touch DOWN / MOVE / UP events
 - Button 1 / Button 2 presses (`onKey`)
 - Pong responses (WiFi heartbeat)
-- Display-available and redraw requests (phone connected / ready / came back to the foreground)
+- Display-available (connected, ready, in the background) and redraw requests (came back to the foreground)
 
 ---
 

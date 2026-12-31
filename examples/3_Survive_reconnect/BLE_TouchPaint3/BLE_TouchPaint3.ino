@@ -22,8 +22,7 @@
 //   The first connection and a reconnect are the same code path (the dot list is
 //   just empty the first time).
 //
-// Testing without walking away  (needs BleTransport::dropLink(), see
-// BleTransport_dropLink_edits.txt):
+// Testing without walking away  (needs BleTransport::dropLink()):
 //
 //   Serial Monitor:   d = drop the link, phone reconnects immediately
 //                     D = drop and stay "out of range" for 6 s
@@ -61,7 +60,7 @@
 const uint16_t SWATCHES[] = { RED, YELLOW, GREEN, CYAN, BLUE, MAGENTA, WHITE };
 
 // ── Test controls ─────────────────────────────────────────────────────────────
-#define TEST_BUTTON_PIN  0     // Heltec WiFi LoRa 32 V3 "PRG" button.  -1 = console only.
+#define TEST_BUTTON_PIN  0     // the BOOT ("PRG") button.  -1 = console only.
 
 // ── Objects ───────────────────────────────────────────────────────────────────
 BleTransport      transport;

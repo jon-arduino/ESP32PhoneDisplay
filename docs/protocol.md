@@ -48,6 +48,10 @@ Colors are **RGB565** uint16 little-endian.
 | 0x03 | FLUSH           | none                           | Explicit frame boundary (see below) |
 | 0x05 | SET_ROTATION    | r(1)                           | 0-3, same as Adafruit_GFX     |
 | 0x06 | INVERT_DISPLAY  | invert(1)                      | 0=normal, 1=inverted           |
+| 0x07 | CLOSE_DISPLAY   | none                           | End the session and clear the screen |
+| 0x08 | SET_TITLE       | UTF-8 text, no terminator      | Title bar text |
+| 0x09 | CLEAR_BUTTONS   | none                           | Remove the toolbar buttons |
+| 0x0A | ADD_BUTTON      | keyCode(1) labelLen(1) label   | Add or update a toolbar button |
 | 0x0B | VERSION_QUERY   | none                           | Asks the display for its link protocol and features (see below) |
 | 0x0C | READ_CHECKSUM   | id(1) x(2) y(2) w(2) h(2)      | Asks for a CRC-32 of a rectangle of pixels (see Pixel readback) |
 | 0x0D | READ_PIXELS     | id(1) x(2) y(2) w(2) h(2)      | Asks for the pixels of a rectangle (see Pixel readback) |
@@ -101,7 +105,10 @@ predictable, especially over BLE where packet pacing varies.
 | 0x40 | DRAW_BITMAP    | x(2) y(2) w(2) h(2) + bitmap bytes      |
 | 0x41 | DRAW_BITMAP_BG | x(2) y(2) w(2) h(2) fg(2) bg(2) + bitmap bytes |
 
-Bitmap data is 1-bit monochrome, row-major, MSB first — same format as
+0x42 to 0x45 (a colour of its own, RGB565, masked and gray bitmaps) are in
+[bitmap-protocol.md](bitmap-protocol.md).
+
+For 0x40 and 0x41, bitmap data is 1-bit monochrome, row-major, MSB first — same format as
 Adafruit_GFX `drawBitmap()`. Byte count = ceil(w × h / 8).
 
 ### Text commands
@@ -185,7 +192,7 @@ iPhone sends nothing until it receives TOUCH_BEGIN.
 
 | Cmd  | Name | Payload | Notes                              |
 |------|------|---------|------------------------------------|
-| 0xF0 | PING | none    | WiFi heartbeat — iPhone replies with PONG |
+| 0xF0 | PING | none    | WiFi and web heartbeat — the display replies with PONG |
 
 ---
 
@@ -196,6 +203,13 @@ iPhone sends nothing until it receives TOUCH_BEGIN.
 | Cmd  | Name | Payload | Notes                    |
 |------|------|---------|--------------------------|
 | 0xF1 | PONG | none    | Reply to GFX PING (WiFi) |
+
+### Display state
+
+| Cmd  | Name              | Payload      | Notes |
+|------|-------------------|--------------|-------|
+| 0xE0 | REDRAW_REQUEST    | none         | The app came back to the foreground: draw again |
+| 0xE1 | DISPLAY_AVAILABLE | available(1) | 1 = ready to draw, 0 = not visible |
 
 ### Version reply
 
@@ -294,10 +308,10 @@ Unused bits are zero, and receivers ignore bits they do not know. A display that
 
 ---
 
-## Heartbeat (WiFi only)
+## Heartbeat (WiFi and web)
 
 The ESP32 sends `PING (0xF0)` every 3 seconds. The iPhone must reply with
-`PONG (0xF1)` within 9 seconds or the ESP32 drops the TCP connection.
+`PONG (0xF1)` within 9 seconds or the ESP32 drops the connection.
 
 BLE does not use the heartbeat — CoreBluetooth detects link loss natively via
 the connection supervision timeout.
