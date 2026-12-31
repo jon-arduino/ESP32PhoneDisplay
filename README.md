@@ -230,6 +230,9 @@ For bug reports and docs. `captureScreen()` reads the phone's picture back a few
 that start with `GFXCAP`. Save the Serial output and turn it into PNGs on your computer with
 `extras/tools/capture2png.py`, which needs only Python 3 and skips every other line in the log.
 
+This also works over the web with ESP32WebDisplay. With several browsers open, the longest connected
+one that is visible answers.
+
 ```cpp
 bool captureScreen(Print &out, const char *label = nullptr,
                    int16_t x = 0, int16_t y = 0, int16_t w = 0, int16_t h = 0,   // 0 = to the edge

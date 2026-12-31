@@ -1056,18 +1056,20 @@ static void capLabel(char *dst, size_t n, const char *label)
     dst[i] = 0;
 }
 
-// Prints one row as "GFXCAP R <row> <base64>\n" and adds its pixels to crc.
-static void capRow(Print &out, int32_t row, const uint16_t *px, int16_t w, uint32_t &crc)
+// Room for one row of w pixels as text.
+static size_t capRowSize(int16_t w) { return 24 + (((size_t)w * 2 + 2) / 3) * 4; }
+
+// Prints one row as "GFXCAP R <row> <base64>\n" and adds its pixels to crc.  The row is built in
+// line (capRowSize(w) bytes) and written in one call: Serial keeps a call together, so what other
+// tasks print lands between rows, not inside one.
+static void capRow(Print &out, int32_t row, const uint16_t *px, int16_t w, uint32_t &crc, char *line)
 {
     static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    char line[96];
-    int  n = snprintf(line, sizeof line, "GFXCAP R %ld ", (long)row);
-    out.write((const uint8_t *)line, (size_t)n);
+    size_t n = (size_t)snprintf(line, 24, "GFXCAP R %ld ", (long)row);
 
-    // Base64 of the row's bytes, 3 bytes -> 4 characters, written in small pieces.
+    // Base64 of the row's bytes, 3 bytes -> 4 characters.
     const uint32_t bytes = (uint32_t)w * 2;
     auto byteAt = [&](uint32_t i) -> uint8_t { uint16_t v = px[i >> 1]; return (i & 1) ? (uint8_t)(v >> 8) : (uint8_t)(v & 0xFF); };
-    n = 0;
     for (uint32_t i = 0; i < bytes; i += 3) {
         uint32_t b0 = byteAt(i);
         uint32_t b1 = (i + 1 < bytes) ? byteAt(i + 1) : 0;
@@ -1077,10 +1079,9 @@ static void capRow(Print &out, int32_t row, const uint16_t *px, int16_t w, uint3
         line[n++] = B64[(v >> 12) & 63];
         line[n++] = (i + 1 < bytes) ? B64[(v >> 6) & 63] : '=';
         line[n++] = (i + 2 < bytes) ? B64[v & 63] : '=';
-        if (n >= (int)sizeof line - 4) { out.write((const uint8_t *)line, (size_t)n); n = 0; }
     }
     line[n++] = '\n';
-    out.write((const uint8_t *)line, (size_t)n);
+    out.write((const uint8_t *)line, n);
 
     for (int16_t i = 0; i < w; i++) { crcAdd(crc, px[i] & 0xFF); crcAdd(crc, px[i] >> 8); }
 }
@@ -1097,14 +1098,16 @@ static bool capWrite(Print &out, const char *label, int16_t x, int16_t y, int16_
 
     int16_t band = (int16_t)std::max<int32_t>(1, std::min<int32_t>(h, (int32_t)(CAP_BAND_BYTES / 2 / (uint32_t)w)));
     uint16_t *buf = (uint16_t *)malloc((size_t)w * band * 2);
+    char     *line = (char *)malloc(capRowSize(w));
     uint32_t crc  = 0xFFFFFFFFu;
-    bool     ok   = buf != nullptr;
+    bool     ok   = buf != nullptr && line != nullptr;
     for (int16_t r = 0; ok && r < h; r += band) {
         int16_t rows = (int16_t)std::min<int32_t>(band, h - r);
         if (!fetch(y + r, rows, buf)) { ok = false; break; }
-        for (int16_t k = 0; k < rows; k++) capRow(out, r + k, buf + (size_t)k * w, w, crc);
+        for (int16_t k = 0; k < rows; k++) capRow(out, r + k, buf + (size_t)k * w, w, crc, line);
     }
     free(buf);
+    free(line);
     crc = ~crc;
     out.printf("GFXCAP END %08lX %s\n", (unsigned long)crc, ok ? check(crc) : "FAILED");
     return ok;
@@ -1126,8 +1129,21 @@ bool ESP32PhoneDisplay::captureScreen(Print &out, const char *label, int16_t x, 
         return false;
     }
     uint32_t t0 = millis();
+    int16_t  from = -1;                                 // source, and which display behind it
+    uint32_t reader = 0;
     bool ok = capWrite(out, label, x, y, w, h,
-        [&](int16_t yy, int16_t rows, uint16_t *buf) { return readPixels(x, yy, w, rows, buf, timeoutMs); },
+        [&](int16_t yy, int16_t rows, uint16_t *buf) {
+            if (!readPixels(x, yy, w, rows, buf, timeoutMs)) return false;
+            int16_t s;
+            { std::lock_guard<std::mutex> g(_rdLock); s = _rd.source; }
+            const uint32_t id = _transport.readerId((uint8_t)s);
+            if (from < 0) { from = s; reader = id; }
+            else if (s == from && id != reader) {
+                Serial.println("[GFX] captureScreen: the display being read disconnected or was hidden");
+                return false;
+            }
+            return true;
+        },
         [&](uint32_t crc) -> const char * {
             uint32_t now = 0;
             if (!readChecksum(x, y, w, h, &now, timeoutMs)) return "OK";   // could not check: keep what arrived

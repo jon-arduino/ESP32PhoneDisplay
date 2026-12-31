@@ -306,6 +306,7 @@ public:
     // takes the first display that answers a request and ignores the others.  The attached TFT
     // cannot be read back.
     void onPixelReply(PixelReplyFn cb) override { _onPixel = cb; }
+    uint32_t readerId(uint8_t source) const override { return source < _n ? _e[source].t->readerId(0) : 0; }
 
     // Font cache answers from every display, tagged with the entry number.
     void onFontReply(FontReplyFn cb) override { _onFontReply = cb; }

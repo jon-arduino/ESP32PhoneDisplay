@@ -1,5 +1,6 @@
 // GfxClients with fake clients: join paint, backpressure, a slow one, a full house, input.
 #include <GfxClients.h>
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <vector>
@@ -46,6 +47,62 @@ static void say(GfxClients &t, uint32_t id, uint8_t op, std::vector<uint8_t> p)
     std::vector<uint8_t> f = {BC_MAGIC, (uint8_t)(p.size() + 1), 0, op};
     f.insert(f.end(), p.begin(), p.end());
     t.receive(id, f.data(), f.size());
+}
+
+// A client that is behind has part of a frame: the ping must wait for the end of it.
+static void pingBetweenFrames()
+{
+    struct Slow : GfxClientLink {                    // busy after each full piece, until freed
+        std::vector<uint8_t> got;
+        bool free = true;
+        bool ready(uint32_t) override { return free; }
+        bool write(uint32_t, const uint8_t *d, size_t n) override
+        {
+            got.insert(got.end(), d, d + n);
+            if (n >= GfxClients::CHUNK) free = false;
+            return true;
+        }
+        void close(uint32_t) override {}
+    } link;
+    GfxClients t(link, "[Test]");
+    CHECK(t.begin(16384) && t.add(1));
+    const auto f = cmd(GFX_CMD_DRAW_PIXEL, std::vector<uint8_t>(996, 7));
+    std::vector<uint8_t> sent;
+    for (int i = 0; i < 5; i++) { send(t, f); sent.insert(sent.end(), f.begin(), f.end()); }
+    t.drain();                                       // one piece: it ends inside the third frame
+    delay(GfxClients::PING_MS + 10);
+    link.free = true;
+    t.service();                                     // ping due while the rest waits
+    for (int i = 0; i < 5; i++) { link.free = true; t.drain(); }
+    const std::vector<uint8_t> ping = {0xA5, 1, 0, GFX_CMD_PING};
+    auto at = std::search(link.got.begin(), link.got.end(), ping.begin(), ping.end());
+    CHECK(at != link.got.end() && (at - link.got.begin()) % f.size() == 0);
+    if (at != link.got.end()) link.got.erase(at, at + 4);
+    CHECK(link.got == sent);
+}
+
+// Readback: one client answers, the longest connected of those showing.
+static void oneAnswersReadback()
+{
+    FakeLink link;
+    GfxClients t(link, "[Test]");
+    std::vector<uint8_t> from;
+    t.onPixelReply([&](uint8_t, uint8_t, const uint8_t *p, size_t) { from.push_back(p[0]); });
+    CHECK(t.begin(16384) && t.add(1) && t.add(2) && t.add(3));
+    const auto read = cmd(GFX_CMD_READ_CHECKSUM, {1, 0, 0, 0, 0, 8, 0, 8, 0});
+    auto ask = [&] { from.clear(); send(t, read); for (uint8_t id = 1; id <= 4; id++) say(t, id, BC_CMD_PIXEL_CHECKSUM, {id, 0, 0, 0, 0, 0}); };
+    ask();
+    CHECK(from == std::vector<uint8_t>{1});              // none has said it is showing: the oldest
+    say(t, 2, BC_CMD_DISPLAY_AVAILABLE, {1});
+    say(t, 3, BC_CMD_DISPLAY_AVAILABLE, {1});
+    ask();
+    CHECK(from == std::vector<uint8_t>{2});              // the oldest that is showing
+    const uint32_t two = t.readerId();
+    t.remove(2);
+    CHECK(t.add(4));                                     // takes the freed place, but is the newest
+    say(t, 4, BC_CMD_DISPLAY_AVAILABLE, {1});
+    ask();
+    CHECK(from == std::vector<uint8_t>{3} && t.readerId() != two);
 }
 
 int main()
@@ -268,6 +325,8 @@ int main()
     say(f, 2, BC_CMD_DISPLAY_AVAILABLE, {1});
     CHECK(again == 2);
 
+    pingBetweenFrames();
+    oneAnswersReadback();
     printf("%s clients\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }
