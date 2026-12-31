@@ -17,7 +17,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `docs/adafruit-gfx-compatibility.md`: which Adafruit_GFX functions work, which are missing, what differs, and the known problems.
 
 ### Changed
-- `WiFiTransport`: the buffer is 8 KB, or 16 KB with PSRAM (was 4 KB; `setBufferSize()`). `flush()` returns when the fastest display has been handed what was drawn. A display that takes nothing for 10 s is dropped (was 5 s). Called from inside a callback, `flush()` sends what it can and does not wait. A buffer smaller than asked for, for want of memory, is reported on `Serial`.
+- `WiFiTransport`: the buffer is 8 KB, or 16 KB with PSRAM (was 4 KB; `setBufferSize()`). `flush()` returns when the fastest display has been handed what was drawn. A display that takes nothing for 10 s is dropped (was 5 s). Called from inside a callback, `flush()` sends what it can and does not wait.
 - On a board short of memory, a smaller buffer is used and a newcomer may be given a repaint instead of the history; a further display is refused when memory is too low.
 - Input passes to another display after 2 s without input (was 5 s); a finger held down keeps it for 10 s.
 - Examples are grouped in folders by audience; test sketches moved to `extras/tests`.

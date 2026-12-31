@@ -393,6 +393,40 @@ void setPowerSaveWhileConnected(bool enable);   // true  = also sleep while conn
 void dropLink(uint32_t holdOffMs = 0);
 ```
 
+#### Buffer size
+
+What the sketch draws goes into a buffer on the ESP32, and each display is sent its copy from
+there at its own pace. One buffer serves all four phones.
+
+| Board | Default |
+|---|---|
+| No PSRAM (ESP32, ESP32-S3 without PSRAM) | 8 KB |
+| With PSRAM | 16 KB |
+
+To change it, call `setBufferSize()` before `begin()`:
+
+```cpp
+void setup() {
+    transport.setBufferSize(32 * 1024);
+    transport.begin();
+}
+```
+
+- **Smallest:** 4 KB, the largest single command. A smaller value is raised to 4 KB.
+- **Short of memory:** the library takes a smaller buffer, not less than 4 KB.
+- **A larger buffer** rides out longer breaks in the link and lets more drawing be replayed to
+  a display that joins. It does not make the link faster.
+- **Replay on joining:** the buffer keeps everything drawn since the last `fillScreen()` or
+  `begin()`, while that fits. A display that connects is painted from it, and the others are
+  not redrawn. When it does not fit (a full-screen photo does not, at these sizes), the sketch is asked to
+  draw the screen again, so register `onDisplayAvailable()` and repaint there. Sketches that
+  clear the screen regularly fit most easily.
+- **Memory while joining:** replaying takes a temporary copy of that history. Without the
+  memory for it, the sketch is asked to repaint instead.
+- **In a `MultiTransport`** WiFi phones and browsers (ESP32WebDisplay) share one buffer. The
+  first of them to `begin()` sets its size, so call `setBufferSize()` on that one. BLE has a
+  buffer of its own, fixed at 8 KB.
+
 #### Diagnostics
 
 ```cpp
@@ -839,9 +873,8 @@ sketch (loop, core 1)
     │
     ├── GraphicsTransport (abstract)
     │       ├── BleTransport    → NimBLE notifications (core 0 drain task)
-    │       ├── GfxClientTransport → shared by the two below: buffer, replay, up to four displays
-    │       │       ├── WiFiTransport → AsyncTCP writes (core 0 background task)
-    │       │       └── WebTransport  → WebSocket and web page (ESP32WebDisplay)
+    │       ├── WiFiTransport   → AsyncTCP writes (core 0 background task), up to four phones
+    │       ├── WebTransport    → WebSocket and web page (ESP32WebDisplay), up to four browsers
     │       ├── DualTransport   → wraps both, active one receives sends (deprecated)
     │       └── MultiTransport  → up to 4 transports at once, plus a real TFT that gets plain
     │                           Adafruit_GFX calls; owns the input rule

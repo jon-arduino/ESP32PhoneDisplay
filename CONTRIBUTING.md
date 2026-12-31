@@ -33,7 +33,7 @@ bool canSend() const override;
 ```
 
 Optionally implement `flush()`, `reset()`, and `onTouch()`. For a channel that several displays can
-connect to, build on `GfxClientTransport`, as `WiFiTransport` does. See `examples/4_Showcase/CustomTransport` for a complete example.
+connect to, use `GfxClients`, as `WiFiTransport` does. See `examples/4_Showcase/CustomTransport` for a complete example.
 
 ### Protocol
 

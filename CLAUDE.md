@@ -16,8 +16,7 @@ it. Touch and key events come back the same way. **This repository is public.**
 
 - `src/GraphicsProtocol.h`: commands to the display. `src/Protocol.h`: messages back and capability bits.
 - `src/ESP32PhoneDisplay.*`: the drawing API. `src/transport/`: BLE, WiFi, `MultiTransport`.
-- Several displays: `src/transport/GfxClientTransport.h` (the base of `WiFiTransport` and the web
-  transport), `src/GfxClients.h` (one transport, several viewers) and `src/GfxInputOwner.h` (who
+- Several displays: `src/GfxClients.h` (one transport, several viewers) and `src/GfxInputOwner.h` (who
   has touch and keys). Use them; don't write the same logic in a transport.
 - `examples/`: sketches, in folders by audience (`1_Start_here` to `4_Showcase`). `extras/`: tools, host tests and test sketches (`tests/`).
 - `docs/protocol.md`: wire format. `docs/plans/`: designs. Some status lines there are old; trust code, issues and the roadmap.
