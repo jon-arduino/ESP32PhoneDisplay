@@ -30,6 +30,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Examples `BLE_TouchPaint2` and `DualTransport_TouchPaint` (see `BLE_TouchPaint3`, `Multi_TouchPaint3`) and `BLE_protocol_diagnostic`. The `DualTransport` class stays.
 
 ### Fixed
+- `BLE_TouchPaint` lagged: it resent the dot for a resting finger on every loop pass, and did not flush it.
 - `WiFiTransport.h` included `PingPong.h` for a file named `Pingpong.h`, which failed to build where file names are case-sensitive (Linux).
 - A message printed by another task could break a row of a screen capture, or cost it bytes on the S3's USB serial. Use the `capture2png.py` from the same version (capture format 2).
 - `MultiTransport`: a finger held still by the input owner for 10 s no longer has its stroke ended and restarted by its next move.
