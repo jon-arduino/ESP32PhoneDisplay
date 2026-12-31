@@ -364,6 +364,9 @@ void begin();
 void setSoftAP(const char *apSsid, const char *apPassword,
                uint32_t staTimeoutMs = 15000);
 
+// Transmit buffer: call before begin(). See "Buffer size" below.
+void setBufferSize(size_t bytes);
+
 // Callbacks
 void onConnected(std::function<void()> cb);
 void onDisconnected(std::function<void()> cb);
@@ -372,6 +375,7 @@ void onKey(std::function<void(uint8_t key)> cb);
 // Status
 bool isConnected() const;
 bool isInAPMode() const;
+int  phoneCount() const;                        // 0 .. MAX_PHONES (4)
 
 // Power management
 // Default: modem sleep while no phone is connected, radio fully awake while one is
@@ -383,6 +387,41 @@ void setPowerSaveWhileConnected(bool enable);   // true  = also sleep while conn
 // (simulates walking out of range). See "Connection loss" below.
 void dropLink(uint32_t holdOffMs = 0);
 ```
+
+#### Buffer size
+
+What the sketch draws goes into a buffer on the ESP32, and each display is sent its copy from
+there at its own pace. One buffer serves all four phones.
+
+| Board | Default |
+|---|---|
+| No PSRAM (ESP32, ESP32-S3 without PSRAM) | 8 KB |
+| With PSRAM | 16 KB |
+
+To change it, call `setBufferSize()` before `begin()`:
+
+```cpp
+void setup() {
+    transport.setBufferSize(32 * 1024);
+    transport.begin();
+}
+```
+
+- **Smallest:** 4 KB, the largest single command. A smaller value is raised to 4 KB.
+- **Short of memory:** the library takes a smaller buffer, not less than 4 KB, and prints
+  `transmit buffer is N bytes, not the M asked for` to `Serial`.
+- **A larger buffer** rides out longer breaks in the link and lets more drawing be replayed to
+  a display that joins. It does not make the link faster.
+- **Replay on joining:** the buffer keeps everything drawn since the last `fillScreen()` or
+  `begin()`, while that fits. A display that connects is painted from it, and the others are
+  not redrawn. When it does not fit (a full-screen photo does not, at these sizes), the sketch is asked to
+  draw the screen again, so register `onDisplayAvailable()` and repaint there. Sketches that
+  clear the screen regularly fit most easily.
+- **Memory while joining:** replaying takes a temporary copy of that history. Without the
+  memory for it, the sketch is asked to repaint instead.
+- **In a `MultiTransport`** WiFi phones and browsers (ESP32WebDisplay) share one buffer. The
+  first of them to `begin()` sets its size, so call `setBufferSize()` on that one. BLE has a
+  buffer of its own, fixed at 8 KB.
 
 #### Diagnostics
 
@@ -434,7 +473,8 @@ void setup() {
 ```
 
 - **Joins and leaves:** `onDisplayAvailable(true)` fires whenever any display joins, so the sketch repaints and the repaint goes to all displays. `false` fires only when the last display leaves.
-- **Slow displays:** the sketch is throttled to the slowest display; a display that accepts no data for 2 s (`setStallTimeoutMs()`) is disconnected and the others carry on.
+- **Slow displays:** WiFi phones and browsers read one shared buffer: `flush()` returns as soon as the fastest of them has been handed the frame, and one that takes nothing for 10 s is disconnected. A BLE or custom transport throttles the sketch to its own speed, and is disconnected after accepting no data for 2 s (`setStallTimeoutMs()`).
+- **Memory:** see [Buffer size](#buffer-size) for the buffer the displays read from.
 - **Input owner:** one display owns touch and keys. Input from the others is ignored (never queued). After the owner has been silent for 2 s (`setInputIdleMs()`) and has no finger down, the first display to touch becomes the owner. `inputOwner()` tells who.
 - **Real TFT:** `transport.add(tft)` takes any `Adafruit_GFX` display. Every drawing call is also made on it directly, as a plain Adafruit_GFX call; nothing is encoded or buffered for it. It is always there (`onDisplayAvailable(false)` never fires) and one TFT can be attached. Its touch panel: `transport.setLocalTouch(reader)`, polled by `RemoteTouchScreen`, same owner rule. `transport.localKey(k)` for a board button. Set the TFT up yourself and pass its size to `display.begin(w, h)`.
 - **Display features:** the library asks each display what it supports (`GFX_CMD_VERSION_QUERY`); a display that does not answer is treated as protocol 1.0 with the baseline features. `transport.protocolLevel()` and `transport.caps()` give the common set.

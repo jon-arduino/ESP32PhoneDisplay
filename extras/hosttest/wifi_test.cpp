@@ -163,6 +163,38 @@ static void alone()
     CHECK(wifi.canSend() && !h.closed);
     wifi.disconnectClient();
     CHECK(h.closed && h.deleted);
+
+    // ...also when called with no phone there.
+    wifi.dropLink(5000);
+    Phone i;
+    hostServer->connect(i, 12);
+    CHECK(i.closed && !wifi.canSend());
+    wifi.dropLink();                                     // 0 ends the hold-off
+    Phone j;
+    connect(j, 12);
+    CHECK(wifi.canSend());
+    wifi.disconnectClient();
+}
+
+// The radio sleeps only while no phone is there, unless the sketch says otherwise.
+static void powerSave()
+{
+    WiFiTransport wifi("ssid", "pass");
+    wifi.begin();
+    CHECK(WiFiClass::sleeping);
+    Phone a, b;
+    AsyncClient *ca = connect(a, 5);
+    CHECK(!WiFiClass::sleeping);
+    AsyncClient *cb = connect(b, 6);
+    ca->close();
+    CHECK(wifi.phoneCount() == 1 && !WiFiClass::sleeping);
+    wifi.setPowerSaveWhileConnected(true);
+    CHECK(WiFiClass::sleeping);
+    wifi.setPowerSaveWhileConnected(false);
+    cb->close();
+    CHECK(!wifi.canSend() && WiFiClass::sleeping);
+    wifi.setPowerSave(false);
+    CHECK(!WiFiClass::sleeping);
 }
 
 // A second transport on the shared buffer, as the web one is.
@@ -229,6 +261,7 @@ int main()
 {
     Serial.quiet = true;
     alone();
+    powerSave();
     sharing();
     printf("%s wifi transport\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;

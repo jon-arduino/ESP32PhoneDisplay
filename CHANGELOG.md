@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- `GfxClientTransport` (new): what `WiFiTransport` and the browser transport of ESP32WebDisplay present to the sketch and to `MultiTransport` is now one class, and each adds only its network code. `WiFiTransport` keeps its API. A buffer smaller than asked for, for want of memory, is now reported on `Serial`.
+- Docs: a "Buffer size" section in the README.
 - `GfxLog`: the outgoing buffer and its history, split out of `GfxClients` so that several sets of clients can share one (8 readers).
 - `MultiTransport` offers its transports one shared log (`GraphicsTransport::shareLog`): each frame is written once, and a display joining one of them is painted from the history without the sketch redrawing the others. `WiFiTransport` takes it up, as does the browser transport of ESP32WebDisplay from the same version.
 - `WiFiTransport` uses the same client code as browsers: a phone that connects or reconnects is painted from the history, also with what was drawn while no phone was there. Its buffer is 8 KB, or 16 KB with PSRAM (was 4 KB; `setBufferSize()`), `flush()` waits, for phones and browsers alike, until the fastest display has been handed what was drawn (browsers did not wait before). A display that takes nothing for 10 s is dropped (WiFi phones: was 5 s). Called from inside a callback, `flush()` sends what it can and does not wait. Up to four phones show the same picture (was one, newest wins); the sketch hears `onConnected` for the first and `onDisconnected` when the last one leaves.
