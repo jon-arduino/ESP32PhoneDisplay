@@ -723,6 +723,37 @@ void loop() {
 
 ---
 
+## Screen size and resolution
+
+The sketch chooses the resolution, in `begin(w, h)`, and the app scales that screen to fit the
+phone. It is not limited to the sizes of small TFTs: 1200 x 2400 works, and shapes cost the same
+number of bytes at any size.
+
+**Changing it:** call `begin()` again with the new size at any time. That starts the screen afresh,
+so set the title, buttons, rotation and touch (`ts.begin()`) again, then redraw everything.
+
+```cpp
+void drawScreen(int w, int h) {
+    display.begin(w, h);
+    display.setTitle("My app");
+    display.setButton1("Zoom");
+    // ... draw, with coordinates worked out from w and h ...
+    display.flush();
+    ts.begin();
+}
+```
+
+At high resolution:
+
+- A 1-pixel line is hard to see. Draw thick lines with two `fillTriangle` calls.
+- `setTextSize()` enlarges a small font in blocks. Use large GFXfonts for smooth text.
+- Large bitmaps are slow to send: a full 960 x 1800 picture is about 3.5 MB.
+- A screen with a different shape from the phone's shows black bars.
+
+A sketch cannot yet ask a display for its own size.
+
+---
+
 ## Examples
 
 The folders say who each example is for; the Arduino IDE shows them as submenus. Each sketch says the same at the top.
