@@ -75,6 +75,7 @@ private:
     static constexpr int DIAL_X = 120, DIAL_Y = 130;
     static constexpr int CHART_X = 8, CHART_Y = 252, CHART_W = 224, CHART_H = 116;
     static constexpr int STEP = 2;                          // chart units per sample
+    static constexpr int GAP  = 4;                          // samples left empty ahead of the pen
     static constexpr int SAMPLES = CHART_W / STEP + 1;
 
     ESP32PhoneDisplay &d;
@@ -184,27 +185,25 @@ private:
 
     float sampleY(int i) const { return CHART_Y + CHART_H - 1 - history[i] * (CHART_H - 2) / 100.0f; }
 
-    // The newest sample sits at column `head`; a few columns ahead of it are left empty.
-    bool inGap(int i) const { return i > head && i <= head + 4; }
+    // The newest sample sits at column `head`; GAP columns ahead of it are left empty.
+    bool inGap(int i) const { return i > head && i <= head + GAP; }
 
     void drawSegment(int i)
     {
         thickLine(CHART_X + (i - 1) * STEP, sampleY(i - 1), CHART_X + i * STEP, sampleY(i), 1.6f, GREEN);
     }
 
+    // Clears the whole gap ahead of the pen on every update, not just the newest slice, so
+    // anything a full redraw (or a lost command) left there goes away at once.
     void sweepChart()
     {
-        const int ahead = head + 4;                         // erase just ahead of the pen
-        if (ahead < SAMPLES) {
-            const float x = CHART_X + (ahead - 1) * STEP + 1;
-            d.fillRect(px(x), px(CHART_Y - 1), px(STEP), px(CHART_H + 2), BG);
-            drawGrid(x, STEP);
+        const int left  = head == 0 ? CHART_X - 1 : CHART_X + head * STEP + 1;
+        const int right = min(CHART_X + (head + GAP) * STEP + 1, CHART_X + CHART_W + 1);
+        if (right > left) {
+            d.fillRect(px(left), px(CHART_Y - 1), px(right - left), px(CHART_H + 2), BG);
+            const int from = max(left, (int)CHART_X), to = min(right, CHART_X + CHART_W);
+            if (to > from) drawGrid(from, to - from);
         }
-        if (head == 0) {                                    // wrapped: clear the left edge
-            d.fillRect(px(CHART_X - 1), px(CHART_Y - 1), px(4 * STEP + 1), px(CHART_H + 2), BG);
-            drawGrid(CHART_X, 4 * STEP);
-        } else {
-            drawSegment(head);
-        }
+        if (head > 0) drawSegment(head);
     }
 };
