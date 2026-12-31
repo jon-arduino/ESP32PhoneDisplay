@@ -1,7 +1,7 @@
 # BLE_TouchButtons
 
 Three colour buttons on the iPhone display with toolbar button support.
-Tap a button to activate it, press T1 or T2 in the toolbar for status updates.
+Tap a button to activate it, and use the **Hello** and **Reset** toolbar buttons.
 
 This example has two purposes: demonstrating the simple connection model for
 button-driven apps, and showing the performance difference between compat and
@@ -16,7 +16,7 @@ native drawing modes side by side.
   visible and measurable
 - **Dual display objects** — `tft` (compat) and `display` (native) sharing
   the same transport, each used where it makes sense
-- **Toolbar key callbacks** — T1 and T2 press events from the iPhone toolbar
+- **Toolbar key callbacks** — presses of the two buttons the sketch adds
 - **`onRedrawRequest`** — buttons rebuilt from current state when app returns
   from background
 
@@ -30,7 +30,7 @@ native drawing modes side by side.
 1. Flash to your ESP32
 2. Open RemoteGFX → **Bluetooth** → connect
 3. Tap RED, GREEN, or BLUE to activate a button
-4. Press **T1** or **T2** in the app toolbar — status bar updates
+4. Press **Hello** in the toolbar to write to the status bar, **Reset** to clear the selection
 5. Tap repeatedly and watch RED redraw slower than GREEN and BLUE
 
 ## Compat vs native performance

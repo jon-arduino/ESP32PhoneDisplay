@@ -17,7 +17,7 @@ draining, and connection-aware pause/resume.
   10–30fps regardless of game loop speed
 - **`onConnected` / `onDisconnected`** — simple reconnect handling that
   restarts the game on reconnect
-- **T1 / T2 toolbar** — autoplay and player mode via iPhone toolbar buttons
+- **Auto / Play buttons** — two toolbar buttons the sketch adds with `setButton1/2`
 - **`#Ported:` comments** — every line that changed from the original is
   marked with the original code shown alongside
 
@@ -31,7 +31,7 @@ draining, and connection-aware pause/resume.
 1. Flash to your ESP32
 2. Open RemoteGFX → **Bluetooth** → connect
 3. Tap the screen to start. Drag your finger to move the paddle.
-4. Press **T1** in the toolbar for autoplay, **T2** for player control.
+4. Press **Auto** in the toolbar to let the game play itself, **Play** to take over.
 
 ## Porting changes
 

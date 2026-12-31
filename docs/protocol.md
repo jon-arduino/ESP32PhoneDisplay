@@ -253,8 +253,8 @@ Answers to `READ_CHECKSUM` (0x0C) and `READ_PIXELS` (0x0D). A display that has t
 
 | Cmd  | Name | Payload | Notes           |
 |------|------|---------|-----------------|
-| 0xF2 | KEY1 | none    | T1 button press |
-| 0xF3 | KEY2 | none    | T2 button press |
+| 0xF2 | KEY1 | none    | Toolbar button 1 |
+| 0xF3 | KEY2 | none    | Toolbar button 2 |
 
 ### Touch events
 

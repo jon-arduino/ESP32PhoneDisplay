@@ -4,7 +4,7 @@
 // BLE_TouchPaint — finger painting demo using RemoteTouchScreen
 //
 // Draw on the iPhone screen with your finger. Tap the color
-// swatches at the top to change color. Tap CLEAR to erase.
+// swatches at the top to change color. Tap CLEAR (bottom) to erase.
 //
 // Demonstrates:
 //   - RemoteTouchScreen with BLE transport
@@ -41,7 +41,7 @@
 #define BOXSIZE      40   // colour swatch size
 #define PENRADIUS     3   // drawing dot radius
 #define CLEAR_X     200   // CLEAR button x centre
-#define CLEAR_Y      20   // CLEAR button y centre
+#define CLEAR_Y     300   // CLEAR button y centre (bottom, clear of the swatches)
 #define CLEAR_W      60
 #define CLEAR_H      30
 
@@ -51,6 +51,10 @@ ESP32PhoneDisplay display(transport);
 RemoteTouchScreen ts(transport);
 
 uint16_t currentColor = RED;
+
+// The phone starts blank on every new connection. Callbacks only set flags.
+volatile bool newConnection = true;
+volatile bool screenNeeded  = false;
 
 // ── Draw the UI chrome ────────────────────────────────────────────────────────
 void drawUI()
@@ -66,7 +70,10 @@ void drawUI()
     display.fillRect(BOXSIZE * 5, 0, BOXSIZE, BOXSIZE, MAGENTA);
 
     // Outline the selected colour
-    display.drawRect(0, 0, BOXSIZE, BOXSIZE, WHITE);
+    const uint16_t swatches[] = {RED, YELLOW, GREEN, CYAN, BLUE, MAGENTA};
+    for (int i = 0; i < 6; i++)
+        if (swatches[i] == currentColor)
+            display.drawRect(BOXSIZE * i, 0, BOXSIZE, BOXSIZE, WHITE);
 
     // CLEAR button
     display.fillRoundRect(CLEAR_X - CLEAR_W / 2, CLEAR_Y - CLEAR_H / 2,
@@ -82,26 +89,29 @@ void drawUI()
 void setup()
 {
     Serial.begin(115200);
-        transport.setConnectionInterval(BLE_INTERVAL_MIN_MS, BLE_INTERVAL_MAX_MS);
-        
+
+    // Draw the screen for each new connection, once the phone is ready for it.
+    transport.onDisconnected([]() { newConnection = true; });
+    transport.onDisplayAvailable([](bool available) {
+        if (available && newConnection) { newConnection = false; screenNeeded = true; }
+    });
+
+    transport.setConnectionInterval(BLE_INTERVAL_MIN_MS, BLE_INTERVAL_MAX_MS);
     transport.begin();
-
     Serial.println("Waiting for iPhone...");
-    while (!transport.canSend()) { delay(100); }
-
-    display.begin(DISP_W, DISP_H);
-    drawUI();
-
-    // Start touch with 16ms move throttle for smooth drawing
-    ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);
-
-    //ts.begin(TOUCH_MODE_RESISTIVE, 16);
-
-    Serial.println("Ready — draw on the iPhone screen!");
 }
 
 void loop()
 {
+    if (screenNeeded) {
+        screenNeeded = false;
+        display.begin(DISP_W, DISP_H);
+        drawUI();
+        ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);   // last: touch on
+        Serial.println("Ready — draw on the iPhone screen!");
+        return;
+    }
+
     TSPoint p = ts.getPoint();
 
     if (p.z <= RemoteTouchScreen::MINPRESSURE) return;  // no touch
