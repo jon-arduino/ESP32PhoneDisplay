@@ -73,7 +73,7 @@ $(BUILD)/wifi_test: wifi_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp $(LIB)/tran
 old-standard: $(ADAFRUIT_GFX)/src/Adafruit_GFX.h
 	$(CXX) -std=gnu++11 -fsyntax-only -Wall -Wno-unused-function -Wno-unused-variable $(INCLUDES) $(LIB)/*.cpp
 	$(CXX) -std=gnu++11 -fsyntax-only -Wall -Istubs/net $(INCLUDES) $(LIB)/transport/WiFiTransport.cpp
-	for h in $(LIB)/*.h $(LIB)/transport/MultiTransport.h; do \
+	for h in $(LIB)/*.h $(LIB)/transport/MultiTransport.h $(LIB)/transport/GfxClientTransport.h; do \
 	    echo "#include \"$$h\"" | $(CXX) -std=gnu++11 -fsyntax-only -x c++ -I. $(INCLUDES) - || exit 1; done
 
 test: old-standard $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test $(BUILD)/clients_test $(BUILD)/multi_input_test $(BUILD)/multi_share_test $(BUILD)/wifi_test

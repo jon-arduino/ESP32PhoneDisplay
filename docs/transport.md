@@ -13,7 +13,9 @@ You can also implement a custom transport for any channel.
 
 `WiFiTransport` serves up to four iPhones and iPads over TCP, all showing the same picture; a
 fifth is refused. `onConnected` fires for the first and `onDisconnected` when the last leaves.
-The buffering is `GfxClients`, the same code that serves browsers:
+The buffering is `GfxClients`, the same code that serves browsers.  What the two transports
+present to the sketch and to `MultiTransport` is one class, `GfxClientTransport`
+(`src/transport/GfxClientTransport.h`); `WiFiTransport` adds only the network code.
 
 ```
 send()  → appends ONE complete frame to the outgoing buffer (waits while it is full)
@@ -24,7 +26,8 @@ background task (core 0):
     - drops a phone that has sent nothing for 9 s, or taken nothing for 10 s
 ```
 
-The buffer is 8 KB, or 16 KB with PSRAM; `setBufferSize()` changes it. It keeps what was
+The buffer is 8 KB, or 16 KB with PSRAM; `setBufferSize()` changes it (see
+[Buffer size](../README.md#buffer-size)). It keeps what was
 drawn since the last `fillScreen()` or `begin()` while that fits, and a phone that connects
 is painted from it, also with what was drawn while no phone was there.
 

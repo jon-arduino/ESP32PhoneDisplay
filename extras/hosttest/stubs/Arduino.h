@@ -43,6 +43,7 @@ inline uint32_t millis()
 }
 inline void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 inline void yield() {}
+inline bool psramFound() { return false; }
 inline double radians(double d) { return d * M_PI / 180.0; }
 inline double degrees(double r) { return r * 180.0 / M_PI; }
 

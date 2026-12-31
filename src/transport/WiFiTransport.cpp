@@ -29,9 +29,10 @@ static constexpr uint32_t WRITE_TIMEOUT  = 5000; // max ms in write() with nothi
 // ─────────────────────────────────────────────────────────────────────────────
 WiFiTransport::WiFiTransport(const char *ssid, const char *password,
                              const char *mdnsHostname, uint16_t tcpPort)
-    : _ssid(ssid), _password(password),
-      _mdnsHostname(mdnsHostname), _tcpPort(tcpPort),
-      _deviceName(mdnsHostname)
+    : GfxClientTransport("[WiFi]"),
+      _ssid(ssid), _password(password),
+      _mdnsHostname(mdnsHostname), _deviceName(mdnsHostname),
+      _tcpPort(tcpPort)
 {
     _clients.onPingSent([this]() { _ping.onPingSent(); });
     _clients.onPong([this]() { _ping.onPongReceived(); });
@@ -43,8 +44,7 @@ WiFiTransport::WiFiTransport(const char *ssid, const char *password,
 void WiFiTransport::begin()
 {
     // Heap allocations here — safe, called from setup() after scheduler starts
-    if (!_bufferSize) _bufferSize = psramFound() ? MAX_TX : SMALL_TX;
-    if (!_clients.begin(_bufferSize)) Serial.println("[WiFi] not enough memory for the transmit buffer");
+    beginBuffer();
 
     WiFi.mode(_apSsid ? WIFI_AP_STA : WIFI_STA);
     WiFi.begin(_ssid, _password);
@@ -77,15 +77,6 @@ void WiFiTransport::begin()
 //  GraphicsTransport interface
 // ─────────────────────────────────────────────────────────────────────────────
 
-bool WiFiTransport::canSend() const
-{
-    for (const Phone &p : _phone) {
-        AsyncClient *c = p.socket;
-        if (c && c->connected()) return true;
-    }
-    return false;
-}
-
 AsyncClient *WiFiTransport::socketOf(uint32_t id) const
 {
     for (const Phone &p : _phone) if (p.socket && p.id == id) return p.socket;
@@ -98,22 +89,10 @@ int WiFiTransport::placeOf(const AsyncClient *socket) const
     return -1;
 }
 
-size_t WiFiTransport::txSpace() const { return canSend() ? _clients.txSpace() : 0; }
-
 bool WiFiTransport::isConnected() const
 {
     return _apMode || (WiFi.status() == WL_CONNECTED);
 }
-
-// One whole frame per call.  Waits only while the buffer is full.
-void WiFiTransport::send(const uint8_t *data, uint16_t len)
-{
-    if (data && len) _clients.send(data, len);
-}
-
-// Returns when the fastest display has been handed what was drawn (not: has drawn it).
-void WiFiTransport::flush() { _clients.flushWait(); }
-void WiFiTransport::reset() { _clients.clear(); }
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  GfxClientLink: moving bytes (see the notes at the top)
@@ -217,7 +196,7 @@ void WiFiTransport::startSoftAP()
     WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0));
     Serial.printf("[WiFi] SoftAP — SSID: %s  IP: %s\n",
                   _apSsid, WiFi.softAPIP().toString().c_str());
-    WiFi.setSleep(_powerSave || gfxBluetoothActive());   // modem sleep must stay on while BLE is on
+    WiFi.setSleep(powerSave() || gfxBluetoothActive());   // modem sleep must stay on while BLE is on
     startMDNS();
     startTCPServer();
     spawnTask();
@@ -259,14 +238,11 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
     // dropLink() test aid: during the hold-off, accept and immediately close.
     // Same pattern as closing the previous client below: the onDisconnect handler
     // deletes the AsyncClient.
-    if (_holdOff) {
-        if ((int32_t)(millis() - _holdOffUntilMs) < 0) {
-            Serial.println("[WiFi] TEST: hold-off active, closing new connection");
-            client->onDisconnect([](void *, AsyncClient *c) { delete c; }, nullptr);
-            client->close();
-            return;
-        }
-        _holdOff = false;      // hold-off over
+    if (holdOffLeftMs()) {
+        Serial.println("[WiFi] TEST: hold-off active, closing new connection");
+        client->onDisconnect([](void *, AsyncClient *c) { delete c; }, nullptr);
+        client->close();
+        return;
     }
 
     client->setNoDelay(true);
@@ -304,12 +280,12 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
     }
     _phone[i].id = gfxNewDisplayId();
     _phone[i].socket = client;
-    applyPowerSave();   // phone connected: radio awake for low latency
     _ping.onConnected();
 
     Serial.printf("[WiFi] iPhone connected from %s\n", ip.c_str());
 
     if (!_clients.add(_phone[i].id, ip.c_str())) client->close();   // no place or memory for it
+    applyPowerSave();   // phone connected: radio awake for low latency
 }
 
 // A connection ended; nothing to do for one that was refused.
@@ -319,26 +295,10 @@ void WiFiTransport::gone(AsyncClient *c)
     if (i < 0) return;
     const uint32_t id = _phone[i].id;
     _phone[i].socket = nullptr;
+    { std::lock_guard<std::recursive_mutex> g(_io); }
+    _clients.remove(id);
     if (!canSend()) {
         applyPowerSave();   // no phone: back to modem sleep
         _ping.onDisconnected();
     }
-    { std::lock_guard<std::recursive_mutex> g(_io); }
-    _clients.remove(id);
-}
-
-// TEST AID — see WiFiTransport.h.
-void WiFiTransport::dropLink(uint32_t holdOffMs)
-{
-    Serial.printf("[WiFi] TEST: dropping link (refusing connections for %u ms)\n",
-                  (unsigned)holdOffMs);
-
-    if (holdOffMs > 0) {
-        _holdOffUntilMs = millis() + holdOffMs;
-        _holdOff        = true;
-    } else {
-        _holdOff = false;
-    }
-
-    _clients.closeAll("test dropLink");
 }

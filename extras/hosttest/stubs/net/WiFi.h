@@ -22,10 +22,10 @@ struct WiFiClass {
     bool softAP(const char *, const char *) { return true; }
     void softAPConfig(IPAddress, IPAddress, IPAddress) {}
     void disconnect(bool) {}
-    void setSleep(bool) {}
+    static inline bool sleeping = true;          // the last setSleep(), for the tests
+    void setSleep(bool on) { sleeping = on; }
 };
 static WiFiClass WiFi;
-inline bool psramFound() { return false; }
 
 // The one task: the test runs one round of its loop at a time.
 typedef void *TaskHandle_t;
