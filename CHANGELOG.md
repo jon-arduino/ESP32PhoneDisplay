@@ -7,7 +7,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 - `GfxLog`: the outgoing buffer and its history, split out of `GfxClients` so that several sets of clients can share one (8 readers).
-- `MultiTransport` offers its transports one shared log (`GraphicsTransport::shareLog`): each frame is written once, and a display joining one of them is painted from the history without the sketch redrawing the others. No transport shipped with the library takes it up yet, so sketches behave as before.
+- `MultiTransport` offers its transports one shared log (`GraphicsTransport::shareLog`): each frame is written once, and a display joining one of them is painted from the history without the sketch redrawing the others. `WiFiTransport` takes it up, as does the browser transport of ESP32WebDisplay from the same version.
+- `WiFiTransport` uses the same client code as browsers: a phone that connects or reconnects is painted from the history, also with what was drawn while no phone was there. Its buffer is 8 KB, or 16 KB with PSRAM (was 4 KB; `setBufferSize()`), `flush()` still waits until what was drawn has been handed to TCP, and a phone that takes nothing for 5 s is still dropped. The sketch still hears `onConnected` for every new connection.
 - Screen readback (`readPixels`, `readChecksum`, `captureScreen`) works with browsers (ESP32WebDisplay).
 - `displays()` lists the connected displays and `setReadSource()` chooses which one is read. A readback request goes to that display only; with none chosen, the longest connected visible one. A capture reads one display throughout and fails if it disconnects.
 - Fix: with several browsers, a ping could be written inside a frame when one was behind.

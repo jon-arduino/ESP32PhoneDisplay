@@ -11,25 +11,31 @@ You can also implement a custom transport for any channel.
 
 ### Architecture
 
-`WiFiTransport` collects whole frames in a 4 KB buffer (`_txBuf`) under a mutex and
-a background task (core 0) sends them over TCP:
+`WiFiTransport` serves one iPhone or iPad over TCP; a new connection replaces the old one.
+The buffering is `GfxClients`, the same code that serves browsers:
 
 ```
-send()  → appends ONE complete frame to the buffer (waits if the frame does not fit yet)
-flush() → pushes the buffer to TCP immediately
-background task:
-    - auto-flushes bytes that have sat idle for 25 ms
-    - queues the ping between frames, never inside one
-    - drops the connection if a flush makes no progress for 5 s
+send()  → appends ONE complete frame to the outgoing buffer (waits while it is full)
+flush() → returns when what is waiting has been handed to TCP
+background task (core 0):
+    - sends what is waiting, in pieces of up to 2 KB
+    - puts the ping between frames, never inside one
+    - drops a phone that has sent nothing for 9 s, or taken nothing for 5 s
 ```
 
-Every frame is handed over in a single `send()` call, so the transport can discard
-or hold data on frame boundaries and never continues a stream after a partial frame.
+The buffer is 8 KB, or 16 KB with PSRAM; `setBufferSize()` changes it. It keeps what was
+drawn since the last `fillScreen()` or `begin()` while that fits, and a phone that connects
+is painted from it, also with what was drawn while no phone was there.
+
+In a `MultiTransport`, `WiFiTransport` and the browser transport (ESP32WebDisplay) read one
+shared buffer, so each command is stored once. A display that joins is painted from it and
+the others are not redrawn; the sketch is asked to redraw only when the picture no longer
+fits. `BleTransport` and custom transports get their own copy, as before.
 
 ### Frame size limit
 
 **Largest frame: 4096 bytes including the 4-byte header** (`GFX_MAX_FRAME_BYTES`,
-equal to the WiFi buffer size).
+the smallest buffer a transport may have).
 
 `ESP32PhoneDisplay` enforces this for every transport: a larger command is dropped
 and a warning is printed.  Bitmaps are never affected because the library sends them
@@ -38,7 +44,7 @@ than the limit (RGB565 wider than 2042 pixels) can be refused.
 
 A transport's `send()` called directly with a larger frame also refuses it:
 ```
-[WiFi] send(): N byte frame exceeds the 4096 byte buffer -- dropped
+[WiFi] send(): N byte frame exceeds the M byte buffer -- dropped
 ```
 (Without this check, `send()` would wait forever for room that can never appear.)
 
