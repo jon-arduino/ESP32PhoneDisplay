@@ -57,3 +57,8 @@ ignores them.
 Set the version in `library.properties` and `CHANGELOG.md`, merge, then tag `vX.Y.Z` on the merge
 commit; the Arduino Library Manager reads the version from the tag. Release the app first, then
 this library, then ESP32WebDisplay.
+
+## Tests on the Mac
+
+The person may be typing on the same Mac. Run test browsers headless and don't bring the
+Simulator or any other window to the front: nothing may take keyboard focus.
