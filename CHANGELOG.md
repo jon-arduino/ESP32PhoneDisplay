@@ -4,7 +4,7 @@ All notable changes to ESP32PhoneDisplay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] - unreleased
 
 ### Added
 - Several displays per transport: up to four phones over WiFi show the same picture (and up to four browsers with ESP32WebDisplay). One that connects or reconnects is painted from what was drawn since the last `fillScreen()`, without the sketch redrawing the others. `onConnected` is for the first, `onDisconnected` for the last to leave.
