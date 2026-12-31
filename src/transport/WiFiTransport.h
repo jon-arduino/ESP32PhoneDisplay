@@ -16,7 +16,8 @@
 // -----------------------------------------------------------------------------
 //  WiFiTransport — WiFi transport for ESP32PhoneDisplay
 //
-//  One iPhone or iPad at a time; a new connection replaces the old one.
+//  Up to MAX_PHONES iPhones and iPads show the same picture; one more is refused.  The sketch
+//  hears onConnected for the first and onDisconnected when the last one leaves.
 //
 //  GfxClients does the work it also does for browsers: the outgoing buffer, painting a
 //  display that connects from the history (all drawn since the last fillScreen(), while that
@@ -24,8 +25,9 @@
 //  only moves bytes over TCP.  In a MultiTransport it shares one buffer with the others that
 //  can (shareLog), and each command is written once.
 //
-//  flush() returns when what was drawn has been handed to TCP, which holds a sketch that
-//  flushes each frame to the speed of the link.  A phone that takes nothing for 5 s is dropped.
+//  flush() returns when the fastest display has been handed what was drawn, which holds a
+//  sketch that flushes each frame to the speed of the link.  As for browsers, a display that
+//  takes nothing for 10 s is dropped.
 //
 //  Nothing required in loop() — a background task sends and keeps the heartbeat.
 // -----------------------------------------------------------------------------
@@ -66,9 +68,15 @@ public:
 
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _clients.onTouch(cb); }
 
-    // Back-channel parser diagnostics
-    BackChannelParser::Stats bcStats() const { return _clients.parserStats(0); }   // the one place used
+    // Back-channel parser diagnostics, all phones together
+    BackChannelParser::Stats bcStats() const { return _clients.parserStats(); }
     void resetBcStats()                      { _clients.resetParserStats(); }
+
+    static constexpr int MAX_PHONES = GfxClients::MAX;
+    int phoneCount() const { return _clients.count(); }
+    // One phone at a time has touch and keys: it keeps them until it has been idle this long.
+    // 0 = take input from all of them.
+    void setInputIdleMs(uint32_t ms) { _clients.setInputIdleMs(ms); }
 
     // ── Status ────────────────────────────────────────────────────────────────
     bool isConnected() const;
@@ -119,7 +127,7 @@ public:
     // ── Callbacks ─────────────────────────────────────────────────────────────
     void onConnected   (std::function<void()> cb) override { _clients.onConnected(cb); }
     void onDisconnected(std::function<void()> cb) override { _clients.onDisconnected(cb); }
-    uint32_t linkEpoch() const override { return _clients.linkEpoch(); }   // +1 per connection
+    uint32_t linkEpoch() const override { return _clients.linkEpoch(); }   // +1 when fonts must be sent again
     void onFirstPong   (std::function<void()> cb)         { _ping.onFirstPong(cb); }
     void onRtt         (std::function<void(uint32_t)> cb) { _ping.onRtt(cb); }
     void onKey          (std::function<void(uint8_t)> cb) override { _clients.onKey(cb); }
@@ -130,12 +138,12 @@ public:
     void setReader(uint32_t id) override { _clients.setReader(id); }
     void onPixelReply(PixelReplyFn cb) override { _clients.onPixelReply(cb); }
     void onFontReply(FontReplyFn cb) override { _clients.onFontReply(cb); }
-    uint32_t replySources() const override { return canSend() ? 1u : 0u; }   // one phone, source 0
+    uint32_t replySources() const override { return canSend() ? 1u : 0u; }   // the phones answer as one, source 0
 
     // ── SoftAP switch ─────────────────────────────────────────────────────────
     void switchToSoftAP();
 
-    // TEST AID: drop the current connection from the ESP side, so the phone sees
+    // TEST AID: drop the connections from the ESP side, so the phone sees
     // an unexpected drop and runs its auto-reconnect.
     // holdOffMs == 0 : the phone reconnects at its next retry (about 2 s).
     // holdOffMs  > 0 : for that long, every new connection is accepted and closed at
@@ -168,7 +176,7 @@ private:
     void applyPowerSave()
     {
         if (!WiFi.isConnected()) return;   // STA only; applied again on (re)connect
-        bool sleep = _powerSave && (!_client || _sleepWhileConnected);
+        bool sleep = _powerSave && (!canSend() || _sleepWhileConnected);
         if (!sleep && gfxBluetoothActive()) {
             // WiFi and BLE share the radio: ESP-IDF aborts if modem sleep is off while BLE is on.
             static bool told = false;
@@ -182,9 +190,14 @@ private:
     volatile bool     _holdOff        = false;   // dropLink(): refuse connections until...
     volatile uint32_t _holdOffUntilMs = 0;       // ...this millis() deadline
     AsyncServer *_server = nullptr;
-    AsyncClient *volatile _client = nullptr;
-    uint32_t     _clientId = 0;                  // what _clients knows the current one as
-    // Held while the socket is used, and before it is deleted.  Recursive: close() may call
+    struct Phone {
+        AsyncClient *volatile socket = nullptr;  // nullptr = place free
+        uint32_t id = 0;                         // what _clients knows it as
+    };
+    Phone        _phone[MAX_PHONES];
+    AsyncClient *socketOf(uint32_t id) const;
+    int          placeOf(const AsyncClient *socket) const;
+    // Held while a socket is used, and before it is deleted.  Recursive: close() may call
     // the disconnect handler at once, on the same task.
     std::recursive_mutex _io;
 
@@ -212,5 +225,5 @@ private:
     void startTCPServer();
     void startSoftAP();
     void onClientConnected(AsyncClient *client);
-    void gone(AsyncClient *client);              // the current connection ended
+    void gone(AsyncClient *client);              // a connection ended
 };

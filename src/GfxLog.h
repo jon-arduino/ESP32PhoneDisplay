@@ -26,6 +26,10 @@ public:
         virtual void closeGivenUp() = 0;             // lock free: close those
         virtual void cleared() = 0;                  // lock held: what was waiting has been thrown away
         virtual bool showing() const = 0;            // one of its displays is in front
+        // For flushWait(), lock free: note what is waiting now, then send and say how it stands.
+        enum Flush { NOBODY, BEHIND, DONE };         // DONE: one of its displays has all of it
+        virtual void  markFlush() = 0;
+        virtual Flush pushFlush() = 0;
     };
 
     std::mutex      mutex;      // hold it to touch ring or history
@@ -83,6 +87,25 @@ public:
             }
             if (giveUp) { for (User *u : _users) if (u) u->closeGivenUp(); }
             else delay(2);
+        }
+    }
+
+    // Wait until at least one display, of any user, has been handed everything that was waiting
+    // when this was called: a sketch that flushes each frame goes no faster than its fastest
+    // display takes them.  A display that takes nothing is dropped by its user, which ends the wait.
+    void flushWait()
+    {
+        for (User *u : _users) if (u) u->markFlush();
+        for (;;) {
+            bool behind = false;
+            for (User *u : _users) {
+                if (!u) continue;
+                const User::Flush f = u->pushFlush();
+                if (f == User::DONE) { for (User *o : _users) if (o && o != u) o->pushFlush(); return; }
+                if (f == User::BEHIND) behind = true;
+            }
+            if (!behind) return;
+            delay(1);
         }
     }
 

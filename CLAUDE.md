@@ -46,7 +46,7 @@ ignores them.
 
 ## Traps
 
-- `WiFiTransport` takes one connection; the newest wins and the app reconnects by itself, so two devices fight (issue #19).
+- `WiFiTransport` takes up to four phones; a fifth is refused, and its app keeps retrying.
 - WiFi and BLE together need WiFi modem sleep on; turning it off aborts.
 - A frame is at most 4096 bytes (`GFX_MAX_FRAME_BYTES`); bitmaps are sent in strips.
 - ESP32 core 2.x headers already define `FAIL`.

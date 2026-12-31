@@ -22,7 +22,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 static constexpr uint32_t TASK_SLEEP_MS  = 10;   // task yield interval
-static constexpr uint32_t WRITE_TIMEOUT  = 5000; // max ms the phone takes nothing before it is dropped (must stay < the 9 s pong timeout)
+static constexpr uint32_t WRITE_TIMEOUT  = 5000; // max ms in write() with nothing queued; below the 9 s pong timeout, as the other phones get no pings meanwhile
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Constructor
@@ -33,7 +33,6 @@ WiFiTransport::WiFiTransport(const char *ssid, const char *password,
       _mdnsHostname(mdnsHostname), _tcpPort(tcpPort),
       _deviceName(mdnsHostname)
 {
-    _clients.setStallMs(WRITE_TIMEOUT);
     _clients.onPingSent([this]() { _ping.onPingSent(); });
     _clients.onPong([this]() { _ping.onPongReceived(); });
 }
@@ -80,8 +79,23 @@ void WiFiTransport::begin()
 
 bool WiFiTransport::canSend() const
 {
-    AsyncClient *c = _client;
-    return c != nullptr && c->connected();
+    for (const Phone &p : _phone) {
+        AsyncClient *c = p.socket;
+        if (c && c->connected()) return true;
+    }
+    return false;
+}
+
+AsyncClient *WiFiTransport::socketOf(uint32_t id) const
+{
+    for (const Phone &p : _phone) if (p.socket && p.id == id) return p.socket;
+    return nullptr;
+}
+
+int WiFiTransport::placeOf(const AsyncClient *socket) const
+{
+    for (int i = 0; i < MAX_PHONES; i++) if (_phone[i].socket == socket) return i;
+    return -1;
 }
 
 size_t WiFiTransport::txSpace() const { return canSend() ? _clients.txSpace() : 0; }
@@ -97,7 +111,7 @@ void WiFiTransport::send(const uint8_t *data, uint16_t len)
     if (data && len) _clients.send(data, len);
 }
 
-// Returns when what was drawn has been handed to TCP (not: drawn by the phone).
+// Returns when the fastest display has been handed what was drawn (not: has drawn it).
 void WiFiTransport::flush() { _clients.flushWait(); }
 void WiFiTransport::reset() { _clients.clear(); }
 
@@ -107,8 +121,8 @@ void WiFiTransport::reset() { _clients.clear(); }
 bool WiFiTransport::ready(uint32_t id)
 {
     std::lock_guard<std::recursive_mutex> g(_io);
-    AsyncClient *c = _client;
-    return c && id == _clientId && c->connected() && c->space() >= GfxClients::CHUNK;
+    AsyncClient *c = socketOf(id);
+    return c && c->connected() && c->space() >= GfxClients::CHUNK;
 }
 
 bool WiFiTransport::write(uint32_t id, const uint8_t *data, size_t len)
@@ -117,8 +131,8 @@ bool WiFiTransport::write(uint32_t id, const uint8_t *data, size_t len)
     size_t   sent  = 0;
     uint32_t start = millis();
     while (sent < len) {
-        AsyncClient *c = _client;                    // the disconnect handler clears it first
-        if (!c || id != _clientId || !c->connected()) return false;
+        AsyncClient *c = socketOf(id);               // the disconnect handler frees the place first
+        if (!c || !c->connected()) return false;
         const size_t queued = c->add(reinterpret_cast<const char *>(data + sent), len - sent);
         if (queued) {
             sent += queued;
@@ -135,8 +149,7 @@ bool WiFiTransport::write(uint32_t id, const uint8_t *data, size_t len)
 void WiFiTransport::close(uint32_t id)
 {
     std::lock_guard<std::recursive_mutex> g(_io);
-    AsyncClient *c = _client;
-    if (c && id == _clientId) c->close();
+    if (AsyncClient *c = socketOf(id)) c->close();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -179,9 +192,8 @@ void WiFiTransport::switchToSoftAP()
 
     Serial.println("[WiFi] Switching to SoftAP...");
 
-    if (AsyncClient *c = _client) {
-        gone(c);
-        c->close();
+    for (Phone &p : _phone) {
+        if (AsyncClient *c = p.socket) { gone(c); c->close(); }
     }
     if (_server) { _server->end(); delete _server; _server = nullptr; }
     MDNS.end();
@@ -257,20 +269,12 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
         _holdOff = false;      // hold-off over
     }
 
-    AsyncClient *prev = _client;
-    const uint32_t prevId = _clientId;
-    if (prev) {
-        _client = nullptr;
-        Serial.printf("[WiFi] new connection from %s replaces the one from %s (newest wins)\n",
-                      client->remoteIP().toString().c_str(), prev->remoteIP().toString().c_str());
-        prev->close();
-    }
-
     client->setNoDelay(true);
 
     client->onData([](void *arg, AsyncClient *c, void *data, size_t len) {
         auto *self = static_cast<WiFiTransport *>(arg);
-        if (self->_client == c) self->_clients.receive(self->_clientId, static_cast<uint8_t *>(data), len);
+        const int i = self->placeOf(c);
+        if (i >= 0) self->_clients.receive(self->_phone[i].id, static_cast<uint8_t *>(data), len);
     }, this);
 
     client->onDisconnect([](void *arg, AsyncClient *c) {
@@ -291,29 +295,36 @@ void WiFiTransport::onClientConnected(AsyncClient *client)
         c->close();
     }, this);
 
-    _clientId = gfxNewDisplayId();
-    _client = client;
+    const int i = placeOf(nullptr);                  // a free place
+    const String ip = client->remoteIP().toString();
+    if (i < 0) {
+        Serial.printf("[WiFi] %d phones connected: refusing %s\n", _clients.count(), ip.c_str());
+        client->close();
+        return;
+    }
+    _phone[i].id = gfxNewDisplayId();
+    _phone[i].socket = client;
     applyPowerSave();   // phone connected: radio awake for low latency
     _ping.onConnected();
 
-    Serial.printf("[WiFi] iPhone connected from %s\n",
-                  client->remoteIP().toString().c_str());
+    Serial.printf("[WiFi] iPhone connected from %s\n", ip.c_str());
 
-    const String ip = client->remoteIP().toString();
-    const bool added = prev ? _clients.replace(prevId, _clientId, ip.c_str())
-                            : _clients.add(_clientId, ip.c_str());
-    if (!added) client->close();                    // no place in the shared buffer
+    if (!_clients.add(_phone[i].id, ip.c_str())) client->close();   // no place or memory for it
 }
 
-// The current connection ended; nothing to do for one that was replaced.
+// A connection ended; nothing to do for one that was refused.
 void WiFiTransport::gone(AsyncClient *c)
 {
-    if (_client != c) return;
-    _client = nullptr;
-    applyPowerSave();   // no phone: back to modem sleep
-    _ping.onDisconnected();
+    const int i = c ? placeOf(c) : -1;
+    if (i < 0) return;
+    const uint32_t id = _phone[i].id;
+    _phone[i].socket = nullptr;
+    if (!canSend()) {
+        applyPowerSave();   // no phone: back to modem sleep
+        _ping.onDisconnected();
+    }
     { std::lock_guard<std::recursive_mutex> g(_io); }
-    _clients.remove(_clientId);
+    _clients.remove(id);
 }
 
 // TEST AID — see WiFiTransport.h.

@@ -138,20 +138,10 @@ public:
         return true;
     }
 
-    // For a transport with one place, where a newcomer takes it: the same as add(), but old goes
-    // without the sketch hearing of it, so it sees one new connection.
-    bool replace(uint32_t old, uint32_t id, const char *address = "")
-    {
-        const int i = find(old);
-        if (i >= 0) forget(i);
-        const bool added = add(id, address);
-        if (!added && i >= 0 && !_count && _onDisconnected) _onDisconnected();
-        return added;
-    }
-
     // Returns false if id is not a client (e.g. one that was refused).
     bool remove(uint32_t id)
     {
+        const InCallback here;                                // may call the sketch
         const int i = find(id);
         if (i < 0) return false;
         const bool wasVisible = _c[i].visible;
@@ -164,6 +154,7 @@ public:
     // Bytes from a client.
     void receive(uint32_t id, const uint8_t *data, size_t len)
     {
+        const InCallback here;                                // may call the sketch
         const int i = find(id);
         if (i < 0) return;
         _c[i].lastInMs = millis();
@@ -231,37 +222,11 @@ public:
         }
     }
 
-    // drain(), then wait until at least one client has been handed everything that was waiting,
-    // so that a sketch which flushes each frame goes no faster than its fastest display takes
-    // them.  Use with setStallMs(), which ends the wait for displays that take nothing.
-    void flushWait()
-    {
-        uint32_t who[MAX] = {}, until[MAX] = {};
-        {
-            std::lock_guard<std::mutex> g(_log->mutex);
-            for (int i = 0; i < MAX; i++)
-                if (_c[i].used && _c[i].reader >= 0) { who[i] = _c[i].serial; until[i] = _c[i].taken + (uint32_t)waiting(_c[i]); }
-        }
-        for (;;) {
-            drain();
-            bool left = false;                  // is any of them still there and behind?
-            {
-                std::lock_guard<std::mutex> g(_log->mutex);
-                for (int i = 0; i < MAX; i++) {
-                    const Client &c = _c[i];
-                    if (!who[i] || !c.used || c.serial != who[i] || c.reader < 0) continue;
-                    if (((int32_t)(c.taken - until[i]) >= 0 || !waiting(c)) && !c.reqLen) return;   // (or cleared)
-                    left = true;
-                }
-            }
-            if (!left) return;
-            delay(1);
-        }
-    }
-
-    // Drop a client that takes nothing for this long while something waits for it.  0 = only
-    // when the buffer is full (GfxLog::WAIT_MS).
-    void setStallMs(uint32_t ms) { _stallMs = ms; }
+    // Send, and wait until the fastest display has what was waiting.  With a shared log that is
+    // the fastest of all that read it, whichever transport it is on (GfxLog::flushWait).
+    // Not from inside a callback: that is the network task, which has to keep running for a
+    // display to take anything, so there it only sends what it can.
+    void flushWait() { if (InCallback::depth()) drain(); else _log->flushWait(); }
 
     // Call often from the transport's task: closes silent clients and pings the rest.
     void service()
@@ -318,8 +283,20 @@ public:
     void setHeartbeat(uint32_t pingMs, uint32_t deadMs)    { _pingMs = pingMs; _deadMs = deadMs; }
     void onPingSent(std::function<void()> cb)              { _onPingSent = cb; }   // to time the answer
     void onPong(std::function<void()> cb)                  { _onPong = cb; }
-    // What came in through one place (0 .. MAX-1); it adds up over the clients that had it.
-    BackChannelParser::Stats parserStats(int place) const  { return _c[place].parser.getStats(); }
+    // What has come in from all clients, those that have gone too.
+    BackChannelParser::Stats parserStats() const
+    {
+        BackChannelParser::Stats sum;
+        for (const Client &c : _c) {
+            const BackChannelParser::Stats s = c.parser.getStats();
+            sum.key1 += s.key1; sum.key2 += s.key2; sum.touch += s.touch; sum.pong += s.pong;
+            sum.redrawRequests += s.redrawRequests; sum.displayAvailable += s.displayAvailable;
+            sum.syncErrors += s.syncErrors; sum.overruns += s.overruns; sum.invalidFrames += s.invalidFrames;
+            sum.versionReplies += s.versionReplies; sum.pixelReplies += s.pixelReplies;
+            sum.fontReplies += s.fontReplies; sum.unknownCmds += s.unknownCmds;
+        }
+        return sum;
+    }
     void resetParserStats()                                { for (Client &c : _c) c.parser.resetStats(); }
     // ── Displays and readback ─────────────────────────────────────────────────
     uint8_t displays(GfxDisplayInfo *list, uint8_t max, GfxDisplayType type)
@@ -355,6 +332,13 @@ public:
     void onFontReply(GraphicsTransport::FontReplyFn cb)    { _onFont = cb; }
 
 private:
+    // Set while this task is inside one of the calls the network task makes, for flushWait().
+    struct InCallback {
+        static int &depth() { static thread_local int d = 0; return d; }
+        InCallback()  { depth()++; }
+        ~InCallback() { depth()--; }
+    };
+
     struct Client {
         bool     used = false;
         uint32_t id = 0;
@@ -458,12 +442,12 @@ private:
     void checkStall(int i)
     {
         Client &c = _c[i];
-        if (!_stallMs || !c.used) return;
+        if (!c.used) return;
         {
             std::lock_guard<std::mutex> g(_log->mutex);
             if (c.reader < 0) return;                         // being closed already
             if (!waiting(c)) { c.movedMs = millis(); return; }
-            if (millis() - c.movedMs <= _stallMs) return;
+            if (millis() - c.movedMs <= GfxLog::WAIT_MS) return;     // takes nothing: the same 10 s
             unread(i);                                        // nobody waits for it any more
         }
         drop(i, "took nothing for too long");
@@ -609,6 +593,28 @@ private:
         for (const Client &c : _c) if (c.used && c.visible) return true;
         return false;
     }
+    void markFlush() override
+    {
+        std::lock_guard<std::mutex> g(_log->mutex);
+        for (int i = 0; i < MAX; i++) {
+            const bool there = _c[i].used && _c[i].reader >= 0;
+            _flushWho[i]   = there ? _c[i].serial : 0;
+            _flushUntil[i] = there ? _c[i].taken + (uint32_t)waiting(_c[i]) : 0;
+        }
+    }
+    Flush pushFlush() override
+    {
+        drain();
+        std::lock_guard<std::mutex> g(_log->mutex);
+        Flush f = NOBODY;
+        for (int i = 0; i < MAX; i++) {
+            const Client &c = _c[i];
+            if (!_flushWho[i] || !c.used || c.serial != _flushWho[i] || c.reader < 0) continue;
+            if (((int32_t)(c.taken - _flushUntil[i]) >= 0 || !waiting(c)) && !c.reqLen) return DONE;   // (or cleared)
+            f = BEHIND;
+        }
+        return f;
+    }
     // ...the buffer is full, or has been emptied.
     void giveUpBehind(size_t len) override
     {
@@ -698,7 +704,7 @@ private:
     volatile uint32_t _target = 0;         // the one asked for, 0 = pick
     uint32_t          _lastPingMs = 0, _pingMs = PING_MS, _deadMs = DEAD_MS;
     std::function<void()>                                   _onPingSent, _onPong;
-    uint32_t          _stallMs = 0;
+    uint32_t          _flushWho[MAX] = {}, _flushUntil[MAX] = {};   // flushWait(): who, and how far
     GfxInputOwner     _input;
     mutable Stats     _stats;
     std::function<void()>                                   _onConnected, _onDisconnected, _onRedraw;

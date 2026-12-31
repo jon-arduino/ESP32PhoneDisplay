@@ -1,4 +1,4 @@
-// WiFiTransport against a fake socket: connect, newest wins, paint from the history, heartbeat,
+// WiFiTransport against a fake socket: connect, several phones, paint from the history, heartbeat,
 // a phone that stops reading, and sharing one buffer with another transport in MultiTransport.
 #include <transport/WiFiTransport.h>
 #include <transport/MultiTransport.h>
@@ -79,19 +79,36 @@ static void alone()
     say(ca, BC_CMD_PONG, {});
     CHECK(wifi.rttCount() == 1 && wifi.rttLast() >= 40);
 
-    // A new connection takes over: no "disconnected", one more "connected", painted again.
-    Phone b;
+    // A second phone joins: painted from the history, the sketch hears nothing new.
+    Phone b, p3, p4, p5;
     AsyncClient *cb = connect(b, 6);
-    CHECK(a.closed && a.deleted && connects == 2 && disconnects == 0 && shows == 2 && hides == 0);
-    CHECK(wifi.linkEpoch() == epoch + 1);
+    CHECK(!a.closed && wifi.phoneCount() == 2 && connects == 1 && shows == 1 && wifi.linkEpoch() == epoch);
     hostTaskRound();
     CHECK(count(b.got, clear_) == 1 && count(b.got, dot) == 1);
-    CHECK(wifi.displays(d, 2) == 1 && !strcmp(d[0].name, "10.0.0.6"));
+    send(two);
+    wifi.flush();
+    CHECK(count(a.got, two) == 1 && count(b.got, two) == 1);
+    CHECK(wifi.displays(d, 2) == 2 && !strcmp(d[1].name, "10.0.0.6"));
+
+    // Four places; a fifth phone is refused and the others stay.
+    connect(p3, 12);
+    connect(p4, 13);
+    hostServer->connect(p5, 14);
+    CHECK(p5.closed && p5.deleted && wifi.phoneCount() == 4 && !a.closed && !p4.closed);
+    CHECK(wifi.bcStats().displayAvailable >= 4);
+    wifi.disconnectClient();                             // nobody is behind: all of them
+    CHECK(disconnects == 1 && !wifi.canSend());
+    disconnects = 0;
+    Phone a2;
+    AsyncClient *only = connect(a2, 5);
+    CHECK(connects == 2);
+    (void)cb; (void)ca;
 
     // Silent for 9 s: dropped.
     hostSkipMs += 9100;
     hostTaskRound();
-    CHECK(b.closed && b.deleted && disconnects == 1 && !wifi.canSend());
+    CHECK(a2.closed && a2.deleted && disconnects == 1 && !wifi.canSend());
+    (void)only;
 
     // setHeartbeat moves both.
     wifi.setHeartbeat(1000, 2000);
@@ -115,10 +132,10 @@ static void alone()
     CHECK(freed && count(s.got, dot) == 1 && !s.closed);
     later.join();
 
-    // ...and a phone that takes nothing for 5 s is dropped, which ends the wait.
+    // ...and a phone that takes nothing for 10 s is dropped, which ends the wait.
     s.room = 0;
     send(dot);
-    std::thread skip([&] { delay(100); hostSkipMs += 5100; });
+    std::thread skip([&] { delay(100); hostSkipMs += 10100; });
     wifi.flush();
     skip.join();
     CHECK(s.closed && s.deleted && disconnects == 3);
@@ -197,13 +214,13 @@ static void sharing()
     hostTaskRound();
     CHECK(count(a.got, two) == 1 && count(web.got[1], two) == 1);   // written once
 
-    connect(b, 6);                                       // the phone comes back on a new socket
+    connect(b, 6);                                       // a second phone, same rules
     hostTaskRound();
-    CHECK(a.closed && connects == 1 && shows == 1 && disconnects == 0);
+    CHECK(!a.closed && connects == 1 && shows == 1 && disconnects == 0);
     CHECK(count(b.got, dot) == 1 && count(b.got, two) == 1 && count(web.got[1], two) == 1);
 
     wifi.dropLink();
-    CHECK(b.closed && disconnects == 0 && multi.availableCount() == 1);
+    CHECK(a.closed && b.closed && disconnects == 0 && multi.availableCount() == 1);
     web.clients.remove(1);
     CHECK(disconnects == 1);
 }
