@@ -18,6 +18,7 @@
 // -----------------------------------------------------------------------------
 #include <Arduino.h>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <vector>
 #include "BackChannelParser.h"
@@ -55,23 +56,34 @@ public:
     };
 
     // tag starts the log lines, e.g. "[Web]".
-    // It has a buffer of its own unless given one to share, which must outlive it.
-    GfxClients(GfxClientLink &link, const char *tag, GfxLog *shared = nullptr)
-        : _link(link), _tag(tag), _log(shared ? *shared : _own), _m(_log.mutex), _tx(_log.ring), _history(_log.history)
+    // It has a buffer of its own until share() gives it another.
+    GfxClients(GfxClientLink &link, const char *tag) : _link(link), _tag(tag)
     {
-        _log.attach(*this);
+        _log->attach(*this);
         wire();
     }
     ~GfxClients() override
     {
-        _log.detach(*this);
-        std::lock_guard<std::mutex> g(_m);
+        _log->detach(*this);
+        std::lock_guard<std::mutex> g(_log->mutex);
         for (int i = 0; i < MAX; i++) if (_c[i].used) unread(i);
     }
 
     // The buffer it takes may be smaller than asked for; capacity() tells what it got.
-    bool begin(size_t capacity) { return _begun = _log.begin(capacity); }
-    size_t capacity() const     { return _log.capacity(); }
+    bool begin(size_t capacity) { return _begun = _log->begin(capacity); }
+    size_t capacity() const     { return _log->capacity(); }
+
+    // Read from a log that other sets of clients read too; whoever owns it writes each frame to it
+    // once and does not call send() for it here (read requests still come through send()).
+    // Only before begin() and the first client.
+    bool share(const std::shared_ptr<GfxLog> &log)
+    {
+        if (!log || _begun || _count) return false;
+        _log->detach(*this);
+        _log = log;
+        _log->attach(*this);
+        return true;
+    }
 
     // ── Clients ───────────────────────────────────────────────────────────────
     // Returns false when all places are taken: the transport should refuse the newcomer.
@@ -82,8 +94,8 @@ public:
         while (i < MAX && _c[i].used) i++;
         if (i == MAX) return false;
         {
-            std::lock_guard<std::mutex> g(_m);
-            if (_tx.readers() == GfxSharedBuffer::MAX_READERS) return false;    // others sharing the buffer have them all
+            std::lock_guard<std::mutex> g(_log->mutex);
+            if (_log->ring.readers() == GfxSharedBuffer::MAX_READERS) return false;    // others sharing the buffer have them all
         }
         if (_count && !gfxRoomFor(JOIN_ROOM, JOIN_RESERVE)) {          // the first is always taken
             Serial.printf("%s not enough memory for another client\n", _tag);
@@ -110,7 +122,7 @@ public:
         strncpy(c.address, address, sizeof(c.address) - 1);
         c.address[sizeof(c.address) - 1] = 0;
         {
-            std::lock_guard<std::mutex> g(_m);
+            std::lock_guard<std::mutex> g(_log->mutex);
             c.used = true;
             c.id = id;
             c.joining = true;
@@ -132,7 +144,7 @@ public:
         const bool wasVisible = _c[i].visible;
         const GfxInputOwner::Result r = _input.release(i);
         {
-            std::lock_guard<std::mutex> g(_m);
+            std::lock_guard<std::mutex> g(_log->mutex);
             unread(i);
             _c[i].used = false;
             _c[i].visible = false;
@@ -167,9 +179,9 @@ public:
     {
         size_t behind[MAX] = {}, most = 0;
         {
-            std::lock_guard<std::mutex> g(_m);
+            std::lock_guard<std::mutex> g(_log->mutex);
             for (int i = 0; i < MAX; i++) {
-                if (_c[i].used) behind[i] = _tx.pending(_c[i].reader);
+                if (_c[i].used) behind[i] = _log->ring.pending(_c[i].reader);
                 if (behind[i] > most) most = behind[i];
             }
         }
@@ -182,19 +194,12 @@ public:
     {
         if (!_begun) return;
         if (gfxIsReadRequest(data, len)) { request(data, len); return; }
-        if (len > _tx.capacity()) {                      // could never fit: refuse instead of stalling and dropping the clients
-            Serial.printf("%s send(): %u byte frame exceeds the %u byte buffer -- dropped\n", _tag, (unsigned)len, (unsigned)_tx.capacity());
+        if (len > _log->ring.capacity()) {                      // could never fit: refuse instead of stalling and dropping the clients
+            Serial.printf("%s send(): %u byte frame exceeds the %u byte buffer -- dropped\n", _tag, (unsigned)len, (unsigned)_log->ring.capacity());
             _stats.dropFrames = _stats.dropFrames + 1;
             return;
         }
-        const uint32_t waits = _log.write(data, len);
-        _stats.stalls = _stats.stalls + waits;
-        if (_count) {
-            std::lock_guard<std::mutex> g(_m);
-            _stats.bytesIn = _stats.bytesIn + len;
-            const size_t fill = _tx.capacity() - _tx.freeSpace();
-            if (fill > _stats.maxFill) _stats.maxFill = fill;
-        }
+        _log->write(data, len);
     }
 
     // Give each client what is waiting for it, a piece at a time while it says it is ready.
@@ -243,16 +248,22 @@ public:
     size_t txSpace() const
     {
         if (!_count) return 0;
-        std::lock_guard<std::mutex> g(_m);
-        return _tx.freeSpace();
+        std::lock_guard<std::mutex> g(_log->mutex);
+        return _log->ring.freeSpace();
     }
 
     // Throw away what is waiting to be sent.
-    void clear() { _log.clear(); }
+    void clear() { _log->clear(); }
 
     // +1 when fonts must be sent again.
     uint32_t     linkEpoch() const { return _linkEpoch; }
-    const Stats &stats() const     { return _stats; }
+    const Stats &stats() const
+    {
+        _stats.bytesIn = _log->bytesIn;        // the log's: shared ones count once for all
+        _stats.stalls  = _log->stalls;
+        _stats.maxFill = _log->maxFill;
+        return _stats;
+    }
 
     // ── Events and input ──────────────────────────────────────────────────────
     // 0 = take input from all of them.
@@ -268,7 +279,7 @@ public:
     // ── Displays and readback ─────────────────────────────────────────────────
     uint8_t displays(GfxDisplayInfo *list, uint8_t max, GfxDisplayType type)
     {
-        std::lock_guard<std::mutex> g(_m);
+        std::lock_guard<std::mutex> g(_log->mutex);
         const int owner = _input.owner(millis());
         uint8_t n = 0;
         for (int i = 0; i < MAX && n < max; i++) {
@@ -311,7 +322,7 @@ private:
         uint32_t caps = GFX_CAPS_UNKNOWN;
         uint8_t  req[16];                     // a read request for this client only...
         size_t   reqLen = 0, reqAfter = 0;    // ...and the bytes to send it before that
-        int      reader = -1;                 // its place in _tx, -1 = dropped, being closed
+        int      reader = -1;                 // its place in _log->ring, -1 = dropped, being closed
         std::vector<uint8_t> join;            // what it gets before anything else
         size_t   joinAt = 0;                  // ...and how much of that has gone
         bool     painted = false;             // the history covered the whole picture
@@ -344,7 +355,7 @@ private:
             });
             p.onDisplayAvailable([this, i](bool on) { availability(i, on); });
             p.onRedrawRequest([this, i]() {                 // back in front; the others never lost it
-                if (!shownByOthers(i) && _onRedraw) _onRedraw();
+                if (!shownByOthers(i) && !_log->shownElsewhere(*this) && _onRedraw) _onRedraw();
             });
             p.onVersion([this, i](uint8_t major, uint8_t minor, uint32_t caps) {
                 _c[i].level = (uint16_t)((major << 8) | minor);
@@ -357,7 +368,7 @@ private:
             p.onFontReply([this](const uint8_t *d, size_t n) {
                 if (!_onFont) return;
                 // With several clients, one keeping a font says nothing about the others: say no.
-                if (_tx.readers() > 1 && n == 2) { const uint8_t none[2] = {d[0], 0}; _onFont(0, none, 2); }
+                if (_log->ring.readers() > 1 && n == 2) { const uint8_t none[2] = {d[0], 0}; _onFont(0, none, 2); }
                 else _onFont(0, d, n);
             });
         }
@@ -367,9 +378,9 @@ private:
     // send it with just now; nothing is lost then, it goes later.
     size_t take(Client &c)
     {
-        std::lock_guard<std::mutex> g(_m);
+        std::lock_guard<std::mutex> g(_log->mutex);
         const bool joining = c.joinAt < c.join.size();
-        size_t n = joining ? c.join.size() - c.joinAt : _tx.pending(c.reader);
+        size_t n = joining ? c.join.size() - c.joinAt : _log->ring.pending(c.reader);
         if (n > CHUNK) n = CHUNK;
         if (c.reqLen) {                              // a read request waits for what was drawn before it
             if (!c.reqAfter) {
@@ -384,7 +395,7 @@ private:
         if (c.pingDue || c.askDue) { const size_t to = c.head < 3 ? 3 - c.head : c.left; if (n > to) n = to; }
         if (!n || !gfxRoomFor(n, SEND_RESERVE)) return 0;
         if (c.reqLen) c.reqAfter -= n;
-        if (!joining) return _tx.read(c.reader, _out, n);
+        if (!joining) return _log->ring.read(c.reader, _out, n);
         memcpy(_out, c.join.data() + c.joinAt, n);
         c.joinAt += n;
         if (c.joinAt == c.join.size()) { std::vector<uint8_t>().swap(c.join); c.joinAt = 0; }
@@ -451,7 +462,7 @@ private:
         if (on && c.joining) c.askDue = true;      // what this one supports: each is asked itself
         if (on) c.joining = false;
         if (!others && _onAvailable) _onAvailable(on);
-        if (unpainted && (others || (_count > 1 && !_onAvailable))) repaintAll();
+        if (unpainted && (others || _log->shownElsewhere(*this) || (_count > 1 && !_onAvailable))) repaintAll();
     }
 
     // The history could not paint a newcomer: ask the sketch to draw again, for everyone.
@@ -459,27 +470,28 @@ private:
     {
         Serial.printf("%s no history for the new client: asking the sketch to repaint\n", _tag);
         _linkEpoch = _linkEpoch + 1;                          // fonts too
-        if (_onAvailable)    _onAvailable(true);
+        if (_log->repaint)   _log->repaint();                 // shared: the owner tells the sketch
+        else if (_onAvailable) _onAvailable(true);
         else if (_onRedraw)  _onRedraw();
         else if (_onConnected) _onConnected();
     }
 
     // A new client: first the settings and everything since the last clear screen (when that is
-    // still in the buffer), then the frames sent from now on.  Caller holds _m.
+    // still in the buffer), then the frames sent from now on.  Caller holds the log's mutex.
     void paint(int i)
     {
         Client &c = _c[i];
         c.join.clear();
         c.joinAt = 0;
         c.painted = false;
-        if (_tx.hasHistory()) {
-            const size_t history = _tx.historySize(), need = _history.preludeBound() + history;
+        if (_log->ring.hasHistory()) {
+            const size_t history = _log->ring.historySize(), need = _log->history.preludeBound() + history;
             if (gfxRoomFor(need)) {
                 c.join.reserve(need);
-                _history.prelude(c.join);
+                _log->history.prelude(c.join);
                 size_t to = c.join.size();
                 c.join.resize(to + history);
-                _tx.copyHistory(c.join.data() + to);
+                _log->ring.copyHistory(c.join.data() + to);
                 for (size_t at = to, end = c.join.size(); at + 4 <= end;) {   // the history is whole frames
                     const size_t n = 3 + (c.join[at + 1] | (c.join[at + 2] << 8));
                     if (at + n > end) break;
@@ -491,28 +503,34 @@ private:
                 }
                 c.join.resize(to);
                 // A font the history only asked about is in the first client's cache, maybe not in others'.
-                c.painted = _tx.readers() == 0 || _history.fontsComplete();
+                c.painted = _log->ring.readers() == 0 || _log->history.fontsComplete();
             } else {
                 Serial.printf("%s not enough memory to paint from the history (%u bytes)\n", _tag, (unsigned)need);
             }
         }
-        c.reader = _tx.addReader();
+        c.reader = _log->ring.addReader();
     }
 
-    // Stop buffering for a client.  Caller holds _m.
+    // Stop buffering for a client.  Caller holds the log's mutex.
     void unread(int i)
     {
-        _tx.removeReader(_c[i].reader);
+        _log->ring.removeReader(_c[i].reader);
         _c[i].reader = -1;
         std::vector<uint8_t>().swap(_c[i].join);
         _c[i].joinAt = 0;
     }
 
-    // GfxLog::User ─ the buffer is full, or has been emptied.
+    // GfxLog::User
+    bool showing() const override
+    {
+        for (const Client &c : _c) if (c.used && c.visible) return true;
+        return false;
+    }
+    // ...the buffer is full, or has been emptied.
     void giveUpBehind(size_t len) override
     {
         for (int i = 0; i < MAX; i++)
-            if (_c[i].used && _c[i].reader >= 0 && _tx.pending(_c[i].reader) + len > _tx.capacity()) {
+            if (_c[i].used && _c[i].reader >= 0 && _log->ring.pending(_c[i].reader) + len > _log->ring.capacity()) {
                 _slow[_nSlow++] = _c[i].id;
                 unread(i);
             }
@@ -534,7 +552,7 @@ private:
     // to go out after everything drawn so far.
     void request(const uint8_t *data, uint16_t len)
     {
-        std::lock_guard<std::mutex> g(_m);
+        std::lock_guard<std::mutex> g(_log->mutex);
         for (Client &c : _c) c.reqLen = 0;          // only one is ever outstanding
         if (_target) _reader = _target;
         else pickReader();
@@ -542,12 +560,12 @@ private:
             if (!c.used || c.serial != _reader || c.reader < 0) continue;
             memcpy(c.req, data, len);
             c.reqLen = len;
-            c.reqAfter = c.join.size() - c.joinAt + _tx.pending(c.reader);
+            c.reqAfter = c.join.size() - c.joinAt + _log->ring.pending(c.reader);
         }
     }
 
     // The longest connected client that is showing the picture, or failing that the longest
-    // connected.  Caller holds _m.
+    // connected.  Caller holds the log's mutex.
     void pickReader()
     {
         const Client *best = nullptr;
@@ -587,11 +605,7 @@ private:
     const char     *_tag;
     bool            _begun = false;
     std::mutex      _sending;     // read + write must be atomic or chunks reorder
-    GfxLog          _own;         // used when no shared one is given
-    GfxLog         &_log;
-    std::mutex     &_m;           // the log's: protects _tx, _history and the clients' places in them
-    GfxSharedBuffer &_tx;         // outgoing frames; one reader per client
-    GfxHistory     &_history;     // settings that go with the start of the history
+    std::shared_ptr<GfxLog> _log = std::make_shared<GfxLog>();   // its mutex also protects the clients' places
     uint32_t        _slow[MAX];   // clients being closed for leaving no room
     int             _nSlow = 0;
     Client          _c[MAX];
@@ -601,7 +615,7 @@ private:
     volatile uint32_t _target = 0;         // the one asked for, 0 = pick
     uint32_t          _lastPingMs = 0;
     GfxInputOwner     _input;
-    Stats             _stats;
+    mutable Stats     _stats;
     std::function<void()>                                   _onConnected, _onDisconnected, _onRedraw;
     std::function<void(uint8_t, int16_t, int16_t, uint8_t)> _onTouch;
     std::function<void(uint8_t)>                            _onKey;

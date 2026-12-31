@@ -6,6 +6,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <functional>
 #include <mutex>
 #include "GfxHistory.h"
 #include "GfxMemory.h"
@@ -24,11 +25,16 @@ public:
         virtual void giveUpBehind(size_t len) = 0;   // lock held: stop reading for displays that leave no room for len
         virtual void closeGivenUp() = 0;             // lock free: close those
         virtual void cleared() = 0;                  // lock held: what was waiting has been thrown away
+        virtual bool showing() const = 0;            // one of its displays is in front
     };
 
     std::mutex      mutex;      // hold it to touch ring or history
     GfxSharedBuffer ring;
     GfxHistory      history;    // settings that go with the start of the history
+    // Set by whoever shares the log between several users: a display joined that the history
+    // could not paint, so the sketch has to draw again.  Set before any display connects.
+    std::function<void()> repaint;
+    volatile uint32_t bytesIn = 0, stalls = 0, maxFill = 0;   // diagnostics, counted while a display reads
 
     // Takes a smaller buffer when there is no memory for the size asked for, down to one
     // full-size frame.  capacity() tells what it got.  Later calls keep the first buffer.
@@ -47,18 +53,32 @@ public:
     void attach(User &u) { std::lock_guard<std::mutex> g(mutex); for (User *&s : _users) if (!s) { s = &u; return; } }
     void detach(User &u) { std::lock_guard<std::mutex> g(mutex); for (User *&s : _users) if (s == &u) s = nullptr; }
 
+    // Is a display of any other user in front?
+    bool shownElsewhere(const User &me) const
+    {
+        for (const User *u : _users) if (u && u != &me && u->showing()) return true;
+        return false;
+    }
+
     // One whole frame, no bigger than capacity().  While there is no room, wait for the slowest
     // display; after WAIT_MS close whoever leaves none.  Dropping just this frame would corrupt
-    // the picture; a display reconnects and is painted again.  Returns how often it had to wait.
-    uint32_t write(const uint8_t *data, uint16_t len)
+    // the picture; a display reconnects and is painted again.
+    void write(const uint8_t *data, uint16_t len)
     {
-        uint32_t waits = 0;
         const uint32_t t0 = millis();
-        for (;; waits++) {
+        for (;; stalls = stalls + 1) {
             const bool giveUp = millis() - t0 > WAIT_MS;
             {
                 std::lock_guard<std::mutex> g(mutex);
-                if (ring.append(data, len)) { record(data, len); return waits; }
+                if (ring.append(data, len)) {
+                    record(data, len);
+                    if (ring.readers()) {
+                        bytesIn = bytesIn + len;
+                        const size_t fill = ring.capacity() - ring.freeSpace();
+                        if (fill > maxFill) maxFill = fill;
+                    }
+                    return;
+                }
                 if (giveUp) for (User *u : _users) if (u) u->giveUpBehind(len);
             }
             if (giveUp) { for (User *u : _users) if (u) u->closeGivenUp(); }

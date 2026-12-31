@@ -6,7 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- `GfxLog`: the outgoing buffer and its history, split out of `GfxClients` so that several sets of clients can share one (8 readers). No change in behaviour yet.
+- `GfxLog`: the outgoing buffer and its history, split out of `GfxClients` so that several sets of clients can share one (8 readers).
+- `MultiTransport` offers its transports one shared log (`GraphicsTransport::shareLog`): each frame is written once, and a display joining one of them is painted from the history without the sketch redrawing the others. No transport shipped with the library takes it up yet, so sketches behave as before.
 - Screen readback (`readPixels`, `readChecksum`, `captureScreen`) works with browsers (ESP32WebDisplay).
 - `displays()` lists the connected displays and `setReadSource()` chooses which one is read. A readback request goes to that display only; with none chosen, the longest connected visible one. A capture reads one display throughout and fails if it disconnects.
 - Fix: with several browsers, a ping could be written inside a frame when one was behind.

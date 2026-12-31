@@ -110,9 +110,11 @@ static void eachIsAsked()
 static void sharedLog()
 {
     FakeLink web, app;
-    GfxLog log;
-    GfxClients a(web, "[Web]", &log), b(app, "[App]", &log);
+    auto log = std::make_shared<GfxLog>();
+    GfxClients a(web, "[Web]"), b(app, "[App]");
+    CHECK(a.share(log) && b.share(log));
     CHECK(a.begin(16384) && b.begin(4096) && b.capacity() == 16384);
+    CHECK(!a.share(std::make_shared<GfxLog>()));         // too late once begun
     const auto clear = cmd(GFX_CMD_FILL_SCREEN, {0, 0}), dot = cmd(GFX_CMD_DRAW_PIXEL, {1, 0, 1, 0, 0, 0});
     CHECK(a.add(1));
     send(a, clear);
@@ -126,7 +128,7 @@ static void sharedLog()
           std::equal(dot.begin(), dot.end(), late.end() - dot.size()));
 
     CHECK(a.add(2) && a.add(3) && a.add(4) && b.add(8) && b.add(9) && b.add(10) && !b.add(11));
-    CHECK(log.ring.readers() == 8);
+    CHECK(log->ring.readers() == 8);
     app.peer[7].ready = false;                           // never reads again
     const auto big = cmd(GFX_CMD_DRAW_PIXEL, std::vector<uint8_t>(3000, 7));
     for (int i = 0; i < 5; i++) { send(a, big); a.drain(); b.drain(); }
