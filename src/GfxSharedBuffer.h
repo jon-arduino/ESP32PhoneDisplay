@@ -14,7 +14,7 @@
 
 class GfxSharedBuffer {
 public:
-    static constexpr int MAX_READERS = 4;
+    static constexpr int MAX_READERS = 8;      // e.g. four browsers and four apps sharing one buffer
 
     GfxSharedBuffer() = default;
     GfxSharedBuffer(const GfxSharedBuffer &) = delete;
@@ -38,6 +38,11 @@ public:
         return -1;
     }
     void removeReader(int id) { if (valid(id)) _used[id] = false; }
+    int readers() const {
+        int n = 0;
+        for (int i = 0; i < MAX_READERS; i++) n += _used[i];
+        return n;
+    }
 
     // Bytes written and not yet read by this reader.
     size_t pending(int id) const { return valid(id) ? (size_t)(_head - _pos[id]) : 0; }

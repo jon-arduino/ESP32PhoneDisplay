@@ -105,6 +105,36 @@ static void eachIsAsked()
     CHECK(t.displays(d, 4, GfxDisplayType::Web) == 2 && d[1].caps == 0x33F && d[0].caps == GFX_CAPS_UNKNOWN);
 }
 
+// Two sets of clients on one buffer: written once, both painted from one history, and the
+// writer drops a client of the other set that leaves no room.
+static void sharedLog()
+{
+    FakeLink web, app;
+    GfxLog log;
+    GfxClients a(web, "[Web]", &log), b(app, "[App]", &log);
+    CHECK(a.begin(16384) && b.begin(4096) && b.capacity() == 16384);
+    const auto clear = cmd(GFX_CMD_FILL_SCREEN, {0, 0}), dot = cmd(GFX_CMD_DRAW_PIXEL, {1, 0, 1, 0, 0, 0});
+    CHECK(a.add(1));
+    send(a, clear);
+    send(a, dot);                                        // one set writes, for both
+    CHECK(b.add(7));
+    a.drain();
+    b.drain();
+    CHECK(web.peer[1].got == join(clear, dot));
+    const auto &late = app.peer[7].got;                  // settings, then the same two frames
+    CHECK(late.size() >= clear.size() + dot.size() &&
+          std::equal(dot.begin(), dot.end(), late.end() - dot.size()));
+
+    CHECK(a.add(2) && a.add(3) && a.add(4) && b.add(8) && b.add(9) && b.add(10) && !b.add(11));
+    CHECK(log.ring.readers() == 8);
+    app.peer[7].ready = false;                           // never reads again
+    const auto big = cmd(GFX_CMD_DRAW_PIXEL, std::vector<uint8_t>(3000, 7));
+    for (int i = 0; i < 5; i++) { send(a, big); a.drain(); b.drain(); }
+    hostSkipMs += GfxClients::WAIT_MS - 100;
+    send(a, big);                                        // waits, then drops the one in the other set
+    CHECK(!app.peer[7].open && app.peer[8].open && web.peer[1].open);
+}
+
 // Readback: one client answers, the longest connected of those showing.
 static void oneAnswersReadback()
 {
@@ -383,6 +413,7 @@ int main()
 
     pingBetweenFrames();
     oneAnswersReadback();
+    sharedLog();
     eachIsAsked();
     requestGoesToOne();
     printf("%s clients\n", failures ? "FAIL" : "PASS");
