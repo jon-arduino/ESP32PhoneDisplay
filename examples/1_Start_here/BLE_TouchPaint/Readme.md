@@ -4,8 +4,7 @@ Finger painting over BLE. Draw on the iPhone screen with your finger,
 tap colour swatches to change colour, tap CLEAR to erase.
 
 This is the simpler paint example — one touch point processed per loop pass,
-one flush per stroke. For a low-latency version that stays right under your
-finger at any drawing speed, see **BLE_TouchPaint3**.
+one flush per dot. For a version that draws every point of a fast stroke, see **BLE_TouchPaint3**.
 
 ## What this example demonstrates
 
@@ -30,16 +29,15 @@ a paint sketch that brings the painting back.
 4. Tap a colour swatch at the top to change colour
 5. Tap **CLEAR** to erase the canvas
 
-## Why strokes lag at high drawing speed
+## Keeping it responsive
 
-`BLE_TouchPaint` calls `ts.getPoint()` once per loop pass and draws one
-point. At a 15ms BLE connection interval this limits throughput to ~67
-strokes/sec. Fast finger movement generates more than that — lag accumulates.
+- Draw only when the finger has moved. `getPoint()` reports a resting finger on every pass, and
+  sending the same dot again and again fills the link, so drawing falls behind.
+- Call `flush()` after drawing, so the phone shows it at once.
 
-`BLE_TouchPaint3` solves this by draining the full touch queue each loop pass
-and flushing once after all points are drawn. See that example and
-[docs/porting.md](../../../docs/porting.md) for a full explanation of the
-technique and why it makes such a dramatic difference.
+Because `getPoint()` returns only the newest position, a fast stroke can leave gaps between dots.
+`BLE_TouchPaint3` draws every queued point, then flushes once. See it and
+[docs/porting.md](../../../docs/porting.md) for the technique.
 
 ## Porting from Adafruit_GFX
 

@@ -20,7 +20,7 @@
 #include <transport/BleTransport.h>
 #include <touch/RemoteTouchScreen.h>
 
-#define TOUCH_INTERVAL_MS    30    // iPhone MOVE event throttle (ms)
+#define TOUCH_INTERVAL_MS    16    // iPhone MOVE event throttle (ms)
 #define BLE_INTERVAL_MIN_MS  15    // BLE connection interval min (ms)
 #define BLE_INTERVAL_MAX_MS  30    // BLE connection interval max (ms)
 
@@ -114,7 +114,13 @@ void loop()
 
     TSPoint p = ts.getPoint();
 
-    if (p.z <= RemoteTouchScreen::MINPRESSURE) return;  // no touch
+    // getPoint() reports the finger for as long as it is down, so act only when it has moved.
+    // Sending the same dot every pass would fill the link and make drawing lag.
+    static int16_t lastX = -1, lastY = -1;
+    if (p.z <= RemoteTouchScreen::MINPRESSURE) { lastX = lastY = -1; return; }  // no touch
+    if (p.x == lastX && p.y == lastY) return;
+    lastX = p.x;
+    lastY = p.y;
 
     // ── Colour swatch row (top BOXSIZE pixels) ────────────────────────────────
     if (p.y < BOXSIZE) {
@@ -156,5 +162,5 @@ void loop()
 
     // ── Drawing area ──────────────────────────────────────────────────────────
     display.fillCircle(p.x, p.y, PENRADIUS, currentColor);
-    // display.flush();
+    display.flush();   // show the dot now
 }
