@@ -67,6 +67,7 @@ public:
     // clearButtons() removes all buttons. No per-button clear — use clearButtons()
     // then re-add any buttons you want to keep.
     // Persists across brief disconnects. Cleared by begin() or close().
+    // A label is at most 8 characters (bytes of UTF-8); a longer one is cut.
     void setButton1(const char *label);
     void setButton2(const char *label);
     void clearButtons();
@@ -337,6 +338,7 @@ private:
     void     sendFont(int slot);
 
     void sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen);
+    void sendButton(uint8_t key, const char *label);
     void sendCommandWithTail(uint8_t cmd,
                              const void *fixed,  uint16_t fixedLen,
                              const void *tail,   uint16_t tailLen);

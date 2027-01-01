@@ -72,4 +72,5 @@ private:
     GraphicsTransport &_transport;
 
     void sendCommand(uint8_t cmd, const void *payload, uint16_t payloadLen);
+    void sendButton(uint8_t key, const char *label);
 };

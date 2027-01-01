@@ -867,7 +867,7 @@ runs without any hardware. The app supports:
 
 - BLE connection — tap Bluetooth, select your device
 - WiFi connection — tap Wi-Fi and select your device (found by name on your network)
-- Up to two toolbar buttons (`setButton1/2`) — presses arrive as `onKey` callbacks in your sketch
+- Up to two toolbar buttons (`setButton1/2`, labels of up to 8 characters) — presses arrive as `onKey` callbacks in your sketch
 - Full-screen touch — coordinates mapped to virtual display space
 - Auto-reconnect
 
