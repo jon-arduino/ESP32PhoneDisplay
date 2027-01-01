@@ -44,27 +44,25 @@ void ESP32PhoneDisplay_Compat::setTitle(const char *title)
                 reinterpret_cast<const void*>(title), (uint16_t)strlen(title));
 }
 
-void ESP32PhoneDisplay_Compat::setButton1(const char *label)
+// Sends ADD_BUTTON: keyCode(u8) labelLen(u8) label(utf8).  A longer label is cut, never in the
+// middle of a UTF-8 character.
+void ESP32PhoneDisplay_Compat::sendButton(uint8_t key, const char *label)
 {
     if (!label) label = "";
-    uint8_t labelLen = (uint8_t)strlen(label);
-    uint8_t buf[2 + 8];
-    buf[0] = BC_CMD_KEY1;
-    buf[1] = labelLen;
-    memcpy(&buf[2], label, labelLen);
-    sendCommand(GFX_CMD_ADD_BUTTON, buf, 2 + labelLen);
+    size_t n = strlen(label);
+    if (n > GFX_MAX_BUTTON_CHARS) {
+        n = GFX_MAX_BUTTON_CHARS;
+        while (n > 0 && ((uint8_t)label[n] & 0xC0) == 0x80) n--;
+    }
+    uint8_t buf[2 + GFX_MAX_BUTTON_CHARS];
+    buf[0] = key;
+    buf[1] = (uint8_t)n;
+    memcpy(&buf[2], label, n);
+    sendCommand(GFX_CMD_ADD_BUTTON, buf, (uint16_t)(2 + n));
 }
 
-void ESP32PhoneDisplay_Compat::setButton2(const char *label)
-{
-    if (!label) label = "";
-    uint8_t labelLen = (uint8_t)strlen(label);
-    uint8_t buf[2 + 8];
-    buf[0] = BC_CMD_KEY2;
-    buf[1] = labelLen;
-    memcpy(&buf[2], label, labelLen);
-    sendCommand(GFX_CMD_ADD_BUTTON, buf, 2 + labelLen);
-}
+void ESP32PhoneDisplay_Compat::setButton1(const char *label) { sendButton(BC_CMD_KEY1, label); }
+void ESP32PhoneDisplay_Compat::setButton2(const char *label) { sendButton(BC_CMD_KEY2, label); }
 
 void ESP32PhoneDisplay_Compat::clearButtons()
 {

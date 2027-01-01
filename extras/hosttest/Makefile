@@ -7,6 +7,8 @@
 # font rebuilt byte for byte, cache misses and hits across reconnects, apps without a cache,
 # transports without a back channel, more fonts than slots, and two phones on MultiTransport.
 #
+# button_test: toolbar button labels, long ones included, in both display classes.
+#
 # shared_buffer_test: GfxSharedBuffer, the ring several displays read.
 #
 # clients_test: GfxClients, several displays on one transport.  multi_input_test: which
@@ -48,6 +50,17 @@ $(BUILD)/readback_test: readback_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp $(L
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ readback_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
 	    $(GFX_SRC)/Adafruit_GFX.cpp -lpthread
 
+# The address sanitizer catches a write past a buffer.  Used on Linux only: on a Mac it can hang
+# before the program starts.
+ifeq ($(shell uname),Linux)
+ASAN = -fsanitize=address
+endif
+
+$(BUILD)/button_test: button_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp) | $(ADAFRUIT_GFX)/src/Adafruit_GFX.h
+	mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ASAN) $(INCLUDES) -o $@ button_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
+	    $(LIB)/ESP32PhoneDisplay_Compat.cpp $(GFX_SRC)/Adafruit_GFX.cpp -lpthread
+
 $(BUILD)/shared_buffer_test: shared_buffer_test.cpp $(LIB)/GfxSharedBuffer.h
 	mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(LIB) -o $@ shared_buffer_test.cpp
@@ -76,7 +89,8 @@ old-standard: $(ADAFRUIT_GFX)/src/Adafruit_GFX.h
 	for h in $(LIB)/*.h $(LIB)/transport/MultiTransport.h; do \
 	    echo "#include \"$$h\"" | $(CXX) -std=gnu++11 -fsyntax-only -x c++ -I. $(INCLUDES) - || exit 1; done
 
-test: old-standard $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test $(BUILD)/clients_test $(BUILD)/multi_input_test $(BUILD)/multi_share_test $(BUILD)/wifi_test
+test: old-standard $(BUILD)/button_test $(BUILD)/font_cache_test $(BUILD)/readback_test $(BUILD)/shared_buffer_test $(BUILD)/clients_test $(BUILD)/multi_input_test $(BUILD)/multi_share_test $(BUILD)/wifi_test
+	./$(BUILD)/button_test
 	./$(BUILD)/shared_buffer_test
 	./$(BUILD)/clients_test
 	./$(BUILD)/multi_input_test

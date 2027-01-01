@@ -153,6 +153,9 @@ struct GFX_PACKED GfxSetTextColorBgPayload { uint16_t fg; uint16_t bg; };
 struct GFX_PACKED GfxSetTextSizePayload    { uint8_t size; };
 struct GFX_PACKED GfxSetTextWrapPayload    { uint8_t wrap; };
 struct GFX_PACKED GfxCp437Payload          { uint8_t enable; };
+// Longest ADD_BUTTON label the library sends (bytes of UTF-8).
+#define GFX_MAX_BUTTON_CHARS  8
+
 struct GFX_PACKED GfxSetFontPayload        { uint16_t fontId; };
 
 // ── Fonts sent by the ESP (0x5A / 0x5B; 0x58 is the app's writeTextUTF8) ─────────────────────────────────────────

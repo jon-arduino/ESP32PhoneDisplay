@@ -51,7 +51,7 @@ Colors are **RGB565** uint16 little-endian.
 | 0x07 | CLOSE_DISPLAY   | none                           | End the session and clear the screen |
 | 0x08 | SET_TITLE       | UTF-8 text, no terminator      | Title bar text |
 | 0x09 | CLEAR_BUTTONS   | none                           | Remove the toolbar buttons |
-| 0x0A | ADD_BUTTON      | keyCode(1) labelLen(1) label   | Add or update a toolbar button |
+| 0x0A | ADD_BUTTON      | keyCode(1) labelLen(1) label   | Add or update a toolbar button. The library cuts labels to 8 bytes |
 | 0x0B | VERSION_QUERY   | none                           | Asks the display for its link protocol and features (see below) |
 | 0x0C | READ_CHECKSUM   | id(1) x(2) y(2) w(2) h(2)      | Asks for a CRC-32 of a rectangle of pixels (see Pixel readback) |
 | 0x0D | READ_PIXELS     | id(1) x(2) y(2) w(2) h(2)      | Asks for the pixels of a rectangle (see Pixel readback) |
