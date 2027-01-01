@@ -4,7 +4,7 @@ All notable changes to ESP32PhoneDisplay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.1] - 2027-01-01
 
 ### Fixed
 - `setButton1()` and `setButton2()` wrote past a buffer on the stack when the label was longer than 8 characters, which could crash the sketch. Longer labels are now cut to 8. The same in `ESP32PhoneDisplay_Compat`.

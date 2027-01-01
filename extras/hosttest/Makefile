@@ -50,9 +50,15 @@ $(BUILD)/readback_test: readback_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp $(L
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ readback_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
 	    $(GFX_SRC)/Adafruit_GFX.cpp -lpthread
 
+# The address sanitizer catches a write past a buffer.  Used on Linux only: on a Mac it can hang
+# before the program starts.
+ifeq ($(shell uname),Linux)
+ASAN = -fsanitize=address
+endif
+
 $(BUILD)/button_test: button_test.cpp $(wildcard $(LIB)/*.h $(LIB)/*.cpp) | $(ADAFRUIT_GFX)/src/Adafruit_GFX.h
 	mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) -fsanitize=address $(INCLUDES) -o $@ button_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
+	$(CXX) $(CXXFLAGS) $(ASAN) $(INCLUDES) -o $@ button_test.cpp $(LIB)/ESP32PhoneDisplay.cpp \
 	    $(LIB)/ESP32PhoneDisplay_Compat.cpp $(GFX_SRC)/Adafruit_GFX.cpp -lpthread
 
 $(BUILD)/shared_buffer_test: shared_buffer_test.cpp $(LIB)/GfxSharedBuffer.h

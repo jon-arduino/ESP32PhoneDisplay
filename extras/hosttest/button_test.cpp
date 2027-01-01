@@ -1,5 +1,5 @@
 // Host test for setButton1() / setButton2(): what is sent for short, full and too long labels.
-// Built with the address sanitizer, which stops at a write past a buffer.
+// On Linux it is built with the address sanitizer, which stops at a write past a buffer.
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
